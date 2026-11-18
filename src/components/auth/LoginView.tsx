@@ -4,6 +4,7 @@ import {
   CircleAlertIcon,
   EyeIcon,
   EyeOffIcon,
+  FolderOpenIcon,
   GlobeIcon,
   KeyRoundIcon,
   LockIcon,
@@ -14,11 +15,12 @@ import {
   ShieldCheckIcon,
 } from "@animateicons/react/lucide";
 import { SUPPORTED_LOCALES } from "../../i18n/config";
+import { apiPickKdbxFile } from "../../lib/tauri";
 import { parseBackendError } from "../../lib/utils";
 import { useAuthStore } from "../../stores/authStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useVaultStore } from "../../stores/vaultStore";
-import type { ServerRegion } from "../../types/auth";
+import type { ServerRegion, VaultProvider } from "../../types/auth";
 
 type LoginStep = "credentials" | "twoFactor" | "newDevice";
 
@@ -79,6 +81,10 @@ export const LoginView: React.FC = () => {
   const locale = useSettingsStore((s) => s.locale);
   const changeLanguage = useSettingsStore((s) => s.changeLanguage);
 
+  const [provider, setProvider] = useState<VaultProvider>(auth.provider);
+  const [keepassMode, setKeepassMode] = useState<"open" | "create">("open");
+  const [kdbxPath, setKdbxPath] = useState(auth.kdbxPath);
+  const [kdbxKeyfilePath, setKdbxKeyfilePath] = useState(auth.kdbxKeyfilePath);
   const [step, setStep] = useState<LoginStep>("credentials");
   const [region, setRegion] = useState<ServerRegion>(auth.region);
   const [customServerUrl, setCustomServerUrl] = useState(auth.customServerUrl);
@@ -169,6 +175,52 @@ export const LoginView: React.FC = () => {
     setErrorText(null);
     setVerificationCode("");
     setStep("credentials");
+  };
+
+  const handleKeePassSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorText(null);
+
+    if (!kdbxPath.trim() || (!masterPassword && !kdbxKeyfilePath.trim())) {
+      setErrorText(t("errors.validationRequired"));
+      return;
+    }
+
+    try {
+      const payload = {
+        path: kdbxPath.trim(),
+        masterPassword,
+        keyfilePath: kdbxKeyfilePath.trim() || undefined,
+      };
+      const snapshot =
+        keepassMode === "create"
+          ? await auth.createKeePass(payload)
+          : await auth.openKeePass(payload);
+      setMasterPassword("");
+      setSnapshot(snapshot);
+    } catch (err) {
+      const parsed = parseBackendError(err);
+      setErrorText(
+        t(parsed.errorKey, {
+          message: parsed.message,
+          defaultValue: parsed.message,
+        })
+      );
+    }
+  };
+
+  const handleBrowseKdbx = async () => {
+    const picked = await apiPickKdbxFile(keepassMode === "create", false);
+    if (picked) {
+      setKdbxPath(picked);
+    }
+  };
+
+  const handleBrowseKeyfile = async () => {
+    const picked = await apiPickKdbxFile(false, true);
+    if (picked) {
+      setKdbxKeyfilePath(picked);
+    }
   };
 
   const serverOptions: Array<{
@@ -270,10 +322,164 @@ export const LoginView: React.FC = () => {
               </div>
             )}
 
-            <form
-              onSubmit={(e) => void handleCredentialsSubmit(e)}
-              className="space-y-4"
-            >
+            {/* Vault Provider Switcher: Bitwarden / Vaultwarden vs KeePass (.kdbx) */}
+            <div className="mb-4 grid grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-slate-950/90 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setProvider("bitwarden");
+                  setErrorText(null);
+                }}
+                className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                  provider === "bitwarden"
+                    ? "bg-brand-600 text-white shadow-sm"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                {t("auth.providerBitwarden")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setProvider("keepass");
+                  setErrorText(null);
+                }}
+                className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                  provider === "keepass"
+                    ? "bg-brand-600 text-white shadow-sm"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                {t("auth.providerKeePass")}
+              </button>
+            </div>
+
+            {provider === "keepass" ? (
+              <form
+                onSubmit={(e) => void handleKeePassSubmit(e)}
+                className="space-y-4"
+              >
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setKeepassMode("open")}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                      keepassMode === "open"
+                        ? "border-brand-500 bg-brand-600/15 text-white"
+                        : "border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {t("auth.keepassOpenMode")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setKeepassMode("create")}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                      keepassMode === "create"
+                        ? "border-brand-500 bg-brand-600/15 text-white"
+                        : "border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {t("auth.keepassCreateMode")}
+                  </button>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                    {t("auth.keepassDbPath")}
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={kdbxPath}
+                      onChange={(e) => setKdbxPath(e.target.value)}
+                      placeholder={t("auth.keepassDbPathPlaceholder")}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-brand-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleBrowseKdbx()}
+                      title={t("auth.keepassBrowse")}
+                      className="flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800"
+                    >
+                      <FolderOpenIcon size={15} />
+                      <span>{t("auth.keepassBrowse")}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                    {t("auth.keepassKeyfilePath")}
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={kdbxKeyfilePath}
+                      onChange={(e) => setKdbxKeyfilePath(e.target.value)}
+                      placeholder={t("auth.keepassKeyfilePlaceholder")}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-brand-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleBrowseKeyfile()}
+                      title={t("auth.keepassBrowse")}
+                      className="flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800"
+                    >
+                      <FolderOpenIcon size={15} />
+                      <span>{t("auth.keepassBrowse")}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                    {t("auth.masterPassword")}
+                  </label>
+                  <div className="relative">
+                    <div className="pointer-events-none absolute left-3 top-2.5 text-slate-400">
+                      <LockIcon size={16} />
+                    </div>
+                    <input
+                      type={showPassword ? "text" : "password"}
+                      value={masterPassword}
+                      onChange={(e) => setMasterPassword(e.target.value)}
+                      placeholder={t("auth.masterPasswordPlaceholder")}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pl-9 pr-10 text-sm text-slate-100 placeholder-slate-500 focus:border-brand-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      title={showPassword ? t("common.hide") : t("common.show")}
+                      className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-200"
+                    >
+                      {showPassword ? (
+                        <EyeOffIcon size={16} />
+                      ) : (
+                        <EyeIcon size={16} />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={auth.isLoading}
+                  className="mt-2 flex w-full items-center justify-center rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-brand-600/25 transition hover:bg-brand-500 disabled:opacity-50"
+                >
+                  {auth.isLoading
+                    ? t("auth.unlocking")
+                    : keepassMode === "create"
+                      ? t("auth.keepassCreateButton")
+                      : t("auth.keepassOpenButton")}
+                </button>
+              </form>
+            ) : (
+              <form
+                onSubmit={(e) => void handleCredentialsSubmit(e)}
+                className="space-y-4"
+              >
               {/* Server Environment Radio Cards with Flags */}
               <div>
                 <label className="mb-2 block text-xs font-medium text-slate-300">
@@ -408,7 +614,8 @@ export const LoginView: React.FC = () => {
               >
                 {auth.isLoading ? t("auth.loggingIn") : t("auth.loginButton")}
               </button>
-            </form>
+              </form>
+            )}
           </>
         ) : (
           /* Step 2: Dedicated New Device Verification or Two-Factor Authentication Screen */

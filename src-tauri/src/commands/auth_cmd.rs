@@ -1,9 +1,11 @@
 //! Authentication, vault unlock, lock, and logout Tauri commands.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use serde::Deserialize;
 use tauri::State;
+use zeroize::Zeroizing;
 
 use crate::api::{
     auth::{fetch_prelogin, login_with_password, refresh_access_token, VerificationParams},
@@ -17,8 +19,18 @@ use crate::crypto::{
 };
 use crate::error::AppError;
 use crate::state::{
-    AppState, AuthStatus, CollectionView, OrganizationView, SessionData, VaultSnapshot,
+    AppState, AuthStatus, CollectionView, OrganizationView, SessionData, VaultProvider,
+    VaultSnapshot,
 };
+
+/// KeePass database open/create payload sent from the React login view.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeePassPayload {
+    pub path: String,
+    pub master_password: String,
+    pub keyfile_path: Option<String>,
+}
 
 /// Login request payload sent from the React login view.
 #[derive(Debug, Deserialize)]
@@ -237,6 +249,7 @@ pub async fn login(
     {
         let mut session_guard = state.session.write().await;
         *session_guard = Some(SessionData {
+            provider: VaultProvider::Bitwarden,
             email,
             endpoints,
             kdf_params: effective_kdf,
@@ -245,6 +258,10 @@ pub async fn login(
             protected_symmetric_key: protected_key,
             last_encrypted_sync: Some(sync_resp),
             vault_key: Some(vault_key),
+            kdbx_path: None,
+            kdbx_keyfile_path: None,
+            kdbx_password: None,
+            kdbx_db: None,
             decrypted_snapshot: Some(snapshot.clone()),
         });
     }
@@ -254,21 +271,244 @@ pub async fn login(
     Ok(snapshot)
 }
 
-/// Unlocks a locked vault session by re-deriving the `MasterKey` and decrypting the cached
-/// `ProtectedSymmetricKey` and vault snapshot.
+/// Opens an existing KeePass (`.kdbx`) database file and unlocks it in memory.
+#[tauri::command]
+pub async fn open_kdbx_cmd(
+    payload: KeePassPayload,
+    state: State<'_, AppState>,
+) -> Result<VaultSnapshot, AppError> {
+    let path_str = payload.path.trim();
+    if path_str.is_empty() {
+        return Err(AppError::Validation(
+            "Database file path is required".into(),
+        ));
+    }
+    let db_path = PathBuf::from(path_str);
+    let keyfile = payload
+        .keyfile_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+
+    if payload.master_password.is_empty() && keyfile.is_none() {
+        return Err(AppError::Validation(
+            "Master password or keyfile is required".into(),
+        ));
+    }
+
+    let db = crate::keepass::open_kdbx(&db_path, &payload.master_password, keyfile.as_deref())?;
+    let snapshot = db.to_vault_snapshot(path_str);
+
+    {
+        let mut guard = state.session.write().await;
+        *guard = Some(SessionData {
+            provider: VaultProvider::KeePass,
+            email: snapshot.email.clone(),
+            endpoints: ServerEndpoints::default(),
+            kdf_params: KdfParams::default(),
+            access_token: String::new(),
+            refresh_token: None,
+            protected_symmetric_key: String::new(),
+            last_encrypted_sync: None,
+            vault_key: None,
+            kdbx_path: Some(db_path),
+            kdbx_keyfile_path: keyfile,
+            kdbx_password: Some(Zeroizing::new(payload.master_password)),
+            kdbx_db: Some(db),
+            decrypted_snapshot: Some(snapshot.clone()),
+        });
+    }
+
+    state.persist().await;
+    Ok(snapshot)
+}
+
+/// Creates a brand-new KeePass (`.kdbx`) database file and opens it in memory.
+#[tauri::command]
+pub async fn create_kdbx_cmd(
+    payload: KeePassPayload,
+    state: State<'_, AppState>,
+) -> Result<VaultSnapshot, AppError> {
+    let path_str = payload.path.trim();
+    if path_str.is_empty() {
+        return Err(AppError::Validation(
+            "Database file path is required".into(),
+        ));
+    }
+    let db_path = PathBuf::from(path_str);
+    let keyfile = payload
+        .keyfile_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+
+    if payload.master_password.is_empty() && keyfile.is_none() {
+        return Err(AppError::Validation(
+            "Master password or keyfile is required".into(),
+        ));
+    }
+
+    let db = crate::keepass::create_kdbx(&db_path, &payload.master_password, keyfile.as_deref())?;
+    let snapshot = db.to_vault_snapshot(path_str);
+
+    {
+        let mut guard = state.session.write().await;
+        *guard = Some(SessionData {
+            provider: VaultProvider::KeePass,
+            email: snapshot.email.clone(),
+            endpoints: ServerEndpoints::default(),
+            kdf_params: KdfParams::default(),
+            access_token: String::new(),
+            refresh_token: None,
+            protected_symmetric_key: String::new(),
+            last_encrypted_sync: None,
+            vault_key: None,
+            kdbx_path: Some(db_path),
+            kdbx_keyfile_path: keyfile,
+            kdbx_password: Some(Zeroizing::new(payload.master_password)),
+            kdbx_db: Some(db),
+            decrypted_snapshot: Some(snapshot.clone()),
+        });
+    }
+
+    state.persist().await;
+    Ok(snapshot)
+}
+
+/// Opens a native OS file picker for selecting or creating a `.kdbx` or keyfile.
+#[tauri::command]
+pub async fn pick_kdbx_file(save_mode: bool, is_keyfile: bool) -> Result<Option<String>, AppError> {
+    #[cfg(target_os = "linux")]
+    {
+        let title = if is_keyfile {
+            "Select KeePass Keyfile"
+        } else if save_mode {
+            "Create KeePass Database (.kdbx)"
+        } else {
+            "Open KeePass Database (.kdbx)"
+        };
+
+        let mut args: Vec<&str> = vec!["--file-selection", "--title", title];
+        if save_mode && !is_keyfile {
+            args.push("--save");
+            args.push("--confirm-overwrite");
+        }
+        if !is_keyfile {
+            args.push("--file-filter=KeePass databases (*.kdbx) | *.kdbx");
+        }
+
+        if let Ok(output) = std::process::Command::new("zenity").args(&args).output() {
+            if output.status.success() {
+                let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if !path.is_empty() {
+                    return Ok(Some(path));
+                }
+            } else {
+                return Ok(None);
+            }
+        }
+
+        let kdialog_flag = if save_mode && !is_keyfile {
+            "--getsavefilename"
+        } else {
+            "--getopenfilename"
+        };
+        let filter = if is_keyfile { "*" } else { "*.kdbx" };
+        if let Ok(output) = std::process::Command::new("kdialog")
+            .args([kdialog_flag, ".", filter, "--title", title])
+            .output()
+        {
+            if output.status.success() {
+                let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if !path.is_empty() {
+                    return Ok(Some(path));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let _ = is_keyfile;
+        let script = if save_mode {
+            "POSIX path of (choose file name with prompt \"Create KeePass Database\" default name \"vault.kdbx\")"
+        } else {
+            "POSIX path of (choose file with prompt \"Select KeePass File\")"
+        };
+        if let Ok(output) = std::process::Command::new("osascript")
+            .args(["-e", script])
+            .output()
+        {
+            if output.status.success() {
+                let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if !path.is_empty() {
+                    return Ok(Some(path));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let _ = is_keyfile;
+        let ps_cmd = if save_mode {
+            "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.SaveFileDialog; $f.Filter = 'KeePass (*.kdbx)|*.kdbx|All (*.*)|*.*'; if($f.ShowDialog() -eq 'OK'){ $f.FileName }"
+        } else {
+            "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.OpenFileDialog; $f.Filter = 'KeePass (*.kdbx)|*.kdbx|All (*.*)|*.*'; if($f.ShowDialog() -eq 'OK'){ $f.FileName }"
+        };
+        if let Ok(output) = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", ps_cmd])
+            .output()
+        {
+            if output.status.success() {
+                let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if !path.is_empty() {
+                    return Ok(Some(path));
+                }
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// Unlocks a locked vault session (Bitwarden or KeePass).
 #[tauri::command]
 pub async fn unlock_vault(
     master_password: String,
     state: State<'_, AppState>,
 ) -> Result<VaultSnapshot, AppError> {
-    if master_password.is_empty() {
-        return Err(AppError::Validation("Master Password is required".into()));
-    }
-
     let mut token_refreshed = false;
     let snapshot = {
         let mut session_guard = state.session.write().await;
         let session = session_guard.as_mut().ok_or(AppError::VaultLocked)?;
+
+        if session.provider == VaultProvider::KeePass {
+            let db_path = session
+                .kdbx_path
+                .as_ref()
+                .ok_or_else(|| AppError::Validation("Missing KeePass database path".into()))?;
+            if master_password.is_empty() && session.kdbx_keyfile_path.is_none() {
+                return Err(AppError::Validation("Master Password is required".into()));
+            }
+            let db = crate::keepass::open_kdbx(
+                db_path,
+                &master_password,
+                session.kdbx_keyfile_path.as_deref(),
+            )?;
+            let snapshot = db.to_vault_snapshot(&db_path.to_string_lossy());
+            session.kdbx_password = Some(Zeroizing::new(master_password));
+            session.kdbx_db = Some(db);
+            session.decrypted_snapshot = Some(snapshot.clone());
+            return Ok(snapshot);
+        }
+
+        if master_password.is_empty() {
+            return Err(AppError::Validation("Master Password is required".into()));
+        }
 
         let master_key = derive_master_key(&master_password, &session.email, &session.kdf_params)?;
         let stretched_key = stretch_master_key(&master_key)?;
@@ -356,15 +596,22 @@ pub async fn get_auth_status(state: State<'_, AppState>) -> Result<AuthStatus, A
     match session_guard.as_ref() {
         Some(session) => Ok(AuthStatus {
             is_logged_in: true,
-            is_locked: session.vault_key.is_none(),
+            is_locked: !session.is_unlocked(),
+            provider: session.provider,
             email: Some(session.email.clone()),
             server_url: Some(session.endpoints.base_url.clone()),
+            kdbx_path: session
+                .kdbx_path
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned()),
         }),
         None => Ok(AuthStatus {
             is_logged_in: false,
             is_locked: true,
+            provider: VaultProvider::Bitwarden,
             email: None,
             server_url: None,
+            kdbx_path: None,
         }),
     }
 }

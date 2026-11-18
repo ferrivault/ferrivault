@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { AuthStatus, LoginPayload } from "../types/auth";
+import type { AuthStatus, KeePassPayload, LoginPayload } from "../types/auth";
 import type {
   AppSettings,
   TrayMenuLabels,
@@ -30,6 +30,25 @@ export function isTauriRuntime(): boolean {
 
 export async function apiLogin(payload: LoginPayload): Promise<VaultSnapshot> {
   return invoke<VaultSnapshot>("login", { payload });
+}
+
+export async function apiOpenKeePass(
+  payload: KeePassPayload
+): Promise<VaultSnapshot> {
+  return invoke<VaultSnapshot>("open_kdbx_cmd", { payload });
+}
+
+export async function apiCreateKeePass(
+  payload: KeePassPayload
+): Promise<VaultSnapshot> {
+  return invoke<VaultSnapshot>("create_kdbx_cmd", { payload });
+}
+
+export async function apiPickKdbxFile(
+  saveMode: boolean,
+  isKeyfile: boolean
+): Promise<string | null> {
+  return invoke<string | null>("pick_kdbx_file", { saveMode, isKeyfile });
 }
 
 export async function apiUnlockVault(

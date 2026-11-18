@@ -76,9 +76,13 @@ export const LockView: React.FC = () => {
           <p className="mt-1 text-xs text-slate-400">
             {t("auth.lockedSubtitle")}
           </p>
-          {auth.email && (
-            <p className="mt-2 inline-block rounded-full bg-slate-800 px-3 py-1 text-xs font-medium text-slate-300">
-              {t("auth.loggedInAs", { email: auth.email })}
+          {(auth.provider === "keepass" ? auth.kdbxPath || auth.email : auth.email) && (
+            <p className="mt-2 inline-block max-w-full truncate rounded-full bg-slate-800 px-3 py-1 text-xs font-medium text-slate-300">
+              {auth.provider === "keepass"
+                ? t("auth.keepassLockedDb", {
+                    path: auth.kdbxPath || auth.email,
+                  })
+                : t("auth.loggedInAs", { email: auth.email })}
             </p>
           )}
         </div>

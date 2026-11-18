@@ -10,6 +10,7 @@ pub mod cli;
 pub mod commands;
 pub mod crypto;
 pub mod error;
+pub mod keepass;
 pub mod models;
 pub mod state;
 pub mod tray;
@@ -17,7 +18,10 @@ pub mod tray;
 use tauri::{Manager, WindowEvent};
 
 use crate::commands::{
-    auth_cmd::{get_auth_status, lock_vault, login, logout, unlock_vault},
+    auth_cmd::{
+        create_kdbx_cmd, get_auth_status, lock_vault, login, logout, open_kdbx_cmd, pick_kdbx_file,
+        unlock_vault,
+    },
     settings_cmd::{check_for_updates, get_settings, sync_tray_locale, update_settings},
     tools_cmd::{
         copy_to_clipboard, generate_passphrase_cmd, generate_password_cmd, generate_totp_cmd,
@@ -138,6 +142,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             login,
+            open_kdbx_cmd,
+            create_kdbx_cmd,
+            pick_kdbx_file,
             unlock_vault,
             lock_vault,
             logout,

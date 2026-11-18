@@ -19,7 +19,7 @@ pub enum ServerRegion {
 }
 
 /// Resolved base URLs for the Identity OAuth2 service and the Vault REST API.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerEndpoints {
     pub region: ServerRegion,

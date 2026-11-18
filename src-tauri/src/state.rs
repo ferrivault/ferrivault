@@ -95,9 +95,19 @@ pub struct VaultSnapshot {
     pub collections: Vec<CollectionView>,
 }
 
-/// Session state that survives locking (encrypted tokens & KDF params),
-/// while `vault_key` and `decrypted_snapshot` are wiped (`None`) whenever locked.
+/// Active vault backend provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum VaultProvider {
+    #[default]
+    Bitwarden,
+    KeePass,
+}
+
+/// Session state that survives locking (encrypted tokens & KDF params or KeePass file path),
+/// while `vault_key`, `kdbx_password`, `kdbx_db`, and `decrypted_snapshot` are wiped (`None`) whenever locked.
 pub struct SessionData {
+    pub provider: VaultProvider,
     pub email: String,
     pub endpoints: ServerEndpoints,
     pub kdf_params: KdfParams,
@@ -110,15 +120,33 @@ pub struct SessionData {
     pub last_encrypted_sync: Option<SyncResponse>,
     /// Active 64-byte vault `SymmetricCryptoKey` (wiped via `ZeroizeOnDrop` when locked).
     pub vault_key: Option<SymmetricCryptoKey>,
+    /// Path to the active KeePass `.kdbx` file (when `provider == VaultProvider::KeePass`).
+    pub kdbx_path: Option<PathBuf>,
+    /// Optional path to a KeePass keyfile.
+    pub kdbx_keyfile_path: Option<PathBuf>,
+    /// Active KeePass master password in memory (wiped via `Zeroize` when locked).
+    pub kdbx_password: Option<zeroize::Zeroizing<String>>,
+    /// Decrypted KeePass database in memory (cleared when locked).
+    pub kdbx_db: Option<crate::keepass::KeePassDatabase>,
     /// Cached decrypted vault items (cleared when locked).
     pub decrypted_snapshot: Option<VaultSnapshot>,
 }
 
 impl SessionData {
-    /// Locks the session by dropping the `SymmetricCryptoKey` (which zeroizes its bytes)
-    /// and clearing the decrypted vault snapshot from memory.
+    /// Returns whether the active session is currently unlocked.
+    pub fn is_unlocked(&self) -> bool {
+        match self.provider {
+            VaultProvider::Bitwarden => self.vault_key.is_some(),
+            VaultProvider::KeePass => self.kdbx_db.is_some(),
+        }
+    }
+
+    /// Locks the session by dropping keys/passwords/databases (zeroizing sensitive memory)
+    /// and clearing the decrypted vault snapshot from RAM.
     pub fn lock(&mut self) {
         self.vault_key = None;
+        self.kdbx_password = None;
+        self.kdbx_db = None;
         self.decrypted_snapshot = None;
     }
 }
@@ -129,8 +157,10 @@ impl SessionData {
 pub struct AuthStatus {
     pub is_logged_in: bool,
     pub is_locked: bool,
+    pub provider: VaultProvider,
     pub email: Option<String>,
     pub server_url: Option<String>,
+    pub kdbx_path: Option<String>,
 }
 
 /// Encrypted session metadata persisted on disk so the device stays registered
@@ -138,12 +168,18 @@ pub struct AuthStatus {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersistedSession {
+    #[serde(default)]
+    pub provider: VaultProvider,
     pub email: String,
     pub endpoints: ServerEndpoints,
     pub kdf_params: KdfParams,
     pub access_token: String,
     pub refresh_token: Option<String>,
     pub protected_symmetric_key: String,
+    #[serde(default)]
+    pub kdbx_path: Option<PathBuf>,
+    #[serde(default)]
+    pub kdbx_keyfile_path: Option<PathBuf>,
 }
 
 /// On-disk state persisted in `~/.config/ferrivault/state.json`.
@@ -248,6 +284,7 @@ impl AppState {
             .unwrap_or_else(|_| Client::new());
 
         let initial_session = persisted.session.map(|ps| SessionData {
+            provider: ps.provider,
             email: ps.email,
             endpoints: ps.endpoints,
             kdf_params: ps.kdf_params,
@@ -256,6 +293,10 @@ impl AppState {
             protected_symmetric_key: ps.protected_symmetric_key,
             last_encrypted_sync: None,
             vault_key: None,
+            kdbx_path: ps.kdbx_path,
+            kdbx_keyfile_path: ps.kdbx_keyfile_path,
+            kdbx_password: None,
+            kdbx_db: None,
             decrypted_snapshot: None,
         });
 
@@ -278,12 +319,15 @@ impl AppState {
         let tf_guard = self.two_factor_tokens.read().await;
 
         let persisted_session = session_guard.as_ref().map(|s| PersistedSession {
+            provider: s.provider,
             email: s.email.clone(),
             endpoints: s.endpoints.clone(),
             kdf_params: s.kdf_params.clone(),
             access_token: s.access_token.clone(),
             refresh_token: s.refresh_token.clone(),
             protected_symmetric_key: s.protected_symmetric_key.clone(),
+            kdbx_path: s.kdbx_path.clone(),
+            kdbx_keyfile_path: s.kdbx_keyfile_path.clone(),
         });
 
         let disk_state = PersistedAppState {

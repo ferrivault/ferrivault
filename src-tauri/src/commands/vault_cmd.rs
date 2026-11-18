@@ -16,7 +16,7 @@ use crate::models::{
     cipher::{CipherView, PasswordHistoryView},
     folder::{FolderRequest, FolderView},
 };
-use crate::state::{AppState, VaultSnapshot};
+use crate::state::{AppState, VaultProvider, VaultSnapshot};
 
 /// Returns the currently decrypted vault snapshot in memory.
 #[tauri::command]
@@ -29,9 +29,29 @@ pub async fn get_vault_snapshot(state: State<'_, AppState>) -> Result<VaultSnaps
         .ok_or(AppError::VaultLocked)
 }
 
-/// Pulls the latest encrypted vault from `GET /api/sync` and decrypts it in memory.
+/// Pulls the latest encrypted vault from `GET /api/sync` (Bitwarden) or reloads the
+/// `.kdbx` file from disk (KeePass) and decrypts it in memory.
 #[tauri::command]
 pub async fn sync_vault(state: State<'_, AppState>) -> Result<VaultSnapshot, AppError> {
+    let is_keepass = {
+        let session_guard = state.session.read().await;
+        let session = session_guard.as_ref().ok_or(AppError::VaultLocked)?;
+        session.provider == VaultProvider::KeePass
+    };
+
+    if is_keepass {
+        let mut session_guard = state.session.write().await;
+        let session = session_guard.as_mut().ok_or(AppError::VaultLocked)?;
+        let db_path = session.kdbx_path.clone().ok_or(AppError::VaultLocked)?;
+        let password = session.kdbx_password.clone().ok_or(AppError::VaultLocked)?;
+        let db =
+            crate::keepass::open_kdbx(&db_path, &password, session.kdbx_keyfile_path.as_deref())?;
+        let snapshot = db.to_vault_snapshot(&db_path.to_string_lossy());
+        session.kdbx_db = Some(db);
+        session.decrypted_snapshot = Some(snapshot.clone());
+        return Ok(snapshot);
+    }
+
     let (endpoints, access_token, email, vault_key) = {
         let session_guard = state.session.read().await;
         let session = session_guard.as_ref().ok_or(AppError::VaultLocked)?;
@@ -65,6 +85,26 @@ pub async fn save_cipher(
 ) -> Result<CipherView, AppError> {
     if cipher.name.trim().is_empty() {
         return Err(AppError::Validation("Item name is required".into()));
+    }
+
+    let is_keepass = {
+        let session_guard = state.session.read().await;
+        let session = session_guard.as_ref().ok_or(AppError::VaultLocked)?;
+        session.provider == VaultProvider::KeePass
+    };
+
+    if is_keepass {
+        let mut session_guard = state.session.write().await;
+        let session = session_guard.as_mut().ok_or(AppError::VaultLocked)?;
+        let db_path = session.kdbx_path.clone().ok_or(AppError::VaultLocked)?;
+        let password = session.kdbx_password.clone().ok_or(AppError::VaultLocked)?;
+        let keyfile = session.kdbx_keyfile_path.clone();
+        let db = session.kdbx_db.as_mut().ok_or(AppError::VaultLocked)?;
+        let saved = db.upsert_cipher(cipher)?;
+        crate::keepass::save_kdbx(&db_path, db, &password, keyfile.as_deref())?;
+        let snapshot = db.to_vault_snapshot(&db_path.to_string_lossy());
+        session.decrypted_snapshot = Some(snapshot);
+        return Ok(saved);
     }
 
     let (endpoints, access_token, vault_key, org_keys, previous_password) = {
@@ -168,6 +208,26 @@ pub async fn delete_cipher(
     id: String,
     state: State<'_, AppState>,
 ) -> Result<VaultSnapshot, AppError> {
+    let is_keepass = {
+        let session_guard = state.session.read().await;
+        let session = session_guard.as_ref().ok_or(AppError::VaultLocked)?;
+        session.provider == VaultProvider::KeePass
+    };
+
+    if is_keepass {
+        let mut session_guard = state.session.write().await;
+        let session = session_guard.as_mut().ok_or(AppError::VaultLocked)?;
+        let db_path = session.kdbx_path.clone().ok_or(AppError::VaultLocked)?;
+        let password = session.kdbx_password.clone().ok_or(AppError::VaultLocked)?;
+        let keyfile = session.kdbx_keyfile_path.clone();
+        let db = session.kdbx_db.as_mut().ok_or(AppError::VaultLocked)?;
+        db.soft_delete_cipher(&id)?;
+        crate::keepass::save_kdbx(&db_path, db, &password, keyfile.as_deref())?;
+        let snapshot = db.to_vault_snapshot(&db_path.to_string_lossy());
+        session.decrypted_snapshot = Some(snapshot.clone());
+        return Ok(snapshot);
+    }
+
     let (endpoints, access_token) = {
         let session_guard = state.session.read().await;
         let session = session_guard.as_ref().ok_or(AppError::VaultLocked)?;
@@ -187,6 +247,26 @@ pub async fn restore_cipher(
     id: String,
     state: State<'_, AppState>,
 ) -> Result<VaultSnapshot, AppError> {
+    let is_keepass = {
+        let session_guard = state.session.read().await;
+        let session = session_guard.as_ref().ok_or(AppError::VaultLocked)?;
+        session.provider == VaultProvider::KeePass
+    };
+
+    if is_keepass {
+        let mut session_guard = state.session.write().await;
+        let session = session_guard.as_mut().ok_or(AppError::VaultLocked)?;
+        let db_path = session.kdbx_path.clone().ok_or(AppError::VaultLocked)?;
+        let password = session.kdbx_password.clone().ok_or(AppError::VaultLocked)?;
+        let keyfile = session.kdbx_keyfile_path.clone();
+        let db = session.kdbx_db.as_mut().ok_or(AppError::VaultLocked)?;
+        db.restore_cipher(&id)?;
+        crate::keepass::save_kdbx(&db_path, db, &password, keyfile.as_deref())?;
+        let snapshot = db.to_vault_snapshot(&db_path.to_string_lossy());
+        session.decrypted_snapshot = Some(snapshot.clone());
+        return Ok(snapshot);
+    }
+
     let (endpoints, access_token) = {
         let session_guard = state.session.read().await;
         let session = session_guard.as_ref().ok_or(AppError::VaultLocked)?;
@@ -200,12 +280,32 @@ pub async fn restore_cipher(
     sync_vault(state).await
 }
 
-/// Permanently deletes a cipher from the server and removes it from the local snapshot.
+/// Permanently deletes a cipher from the server/database and removes it from the local snapshot.
 #[tauri::command]
 pub async fn permanent_delete_cipher(
     id: String,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    let is_keepass = {
+        let session_guard = state.session.read().await;
+        let session = session_guard.as_ref().ok_or(AppError::VaultLocked)?;
+        session.provider == VaultProvider::KeePass
+    };
+
+    if is_keepass {
+        let mut session_guard = state.session.write().await;
+        let session = session_guard.as_mut().ok_or(AppError::VaultLocked)?;
+        let db_path = session.kdbx_path.clone().ok_or(AppError::VaultLocked)?;
+        let password = session.kdbx_password.clone().ok_or(AppError::VaultLocked)?;
+        let keyfile = session.kdbx_keyfile_path.clone();
+        let db = session.kdbx_db.as_mut().ok_or(AppError::VaultLocked)?;
+        db.permanent_delete_cipher(&id)?;
+        crate::keepass::save_kdbx(&db_path, db, &password, keyfile.as_deref())?;
+        let snapshot = db.to_vault_snapshot(&db_path.to_string_lossy());
+        session.decrypted_snapshot = Some(snapshot);
+        return Ok(());
+    }
+
     let (endpoints, access_token) = {
         let session_guard = state.session.read().await;
         let session = session_guard.as_ref().ok_or(AppError::VaultLocked)?;
@@ -237,6 +337,26 @@ pub async fn save_folder(
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return Err(AppError::Validation("Folder name is required".into()));
+    }
+
+    let is_keepass = {
+        let session_guard = state.session.read().await;
+        let session = session_guard.as_ref().ok_or(AppError::VaultLocked)?;
+        session.provider == VaultProvider::KeePass
+    };
+
+    if is_keepass {
+        let mut session_guard = state.session.write().await;
+        let session = session_guard.as_mut().ok_or(AppError::VaultLocked)?;
+        let db_path = session.kdbx_path.clone().ok_or(AppError::VaultLocked)?;
+        let password = session.kdbx_password.clone().ok_or(AppError::VaultLocked)?;
+        let keyfile = session.kdbx_keyfile_path.clone();
+        let db = session.kdbx_db.as_mut().ok_or(AppError::VaultLocked)?;
+        let folder_view = db.upsert_folder(id.as_deref(), trimmed)?;
+        crate::keepass::save_kdbx(&db_path, db, &password, keyfile.as_deref())?;
+        let snapshot = db.to_vault_snapshot(&db_path.to_string_lossy());
+        session.decrypted_snapshot = Some(snapshot);
+        return Ok(folder_view);
     }
 
     let (endpoints, access_token, vault_key) = {
@@ -280,9 +400,29 @@ pub async fn save_folder(
     Ok(folder_view)
 }
 
-/// Deletes a folder from the server and reassigns its local items to `No Folder`.
+/// Deletes a folder and reassigns its local items to `No Folder`.
 #[tauri::command]
 pub async fn delete_folder(id: String, state: State<'_, AppState>) -> Result<(), AppError> {
+    let is_keepass = {
+        let session_guard = state.session.read().await;
+        let session = session_guard.as_ref().ok_or(AppError::VaultLocked)?;
+        session.provider == VaultProvider::KeePass
+    };
+
+    if is_keepass {
+        let mut session_guard = state.session.write().await;
+        let session = session_guard.as_mut().ok_or(AppError::VaultLocked)?;
+        let db_path = session.kdbx_path.clone().ok_or(AppError::VaultLocked)?;
+        let password = session.kdbx_password.clone().ok_or(AppError::VaultLocked)?;
+        let keyfile = session.kdbx_keyfile_path.clone();
+        let db = session.kdbx_db.as_mut().ok_or(AppError::VaultLocked)?;
+        db.delete_folder(&id)?;
+        crate::keepass::save_kdbx(&db_path, db, &password, keyfile.as_deref())?;
+        let snapshot = db.to_vault_snapshot(&db_path.to_string_lossy());
+        session.decrypted_snapshot = Some(snapshot);
+        return Ok(());
+    }
+
     let (endpoints, access_token) = {
         let session_guard = state.session.read().await;
         let session = session_guard.as_ref().ok_or(AppError::VaultLocked)?;

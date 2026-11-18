@@ -63,7 +63,19 @@
     "unlocking": "Decrypting vault...",
     "logoutButton": "Log Out",
     "lockButton": "Lock Vault",
-    "loggedInAs": "Signed in as {{email}}"
+    "loggedInAs": "Signed in as {{email}}",
+    "providerBitwarden": "Bitwarden / Vaultwarden",
+    "providerKeePass": "KeePass (.kdbx)",
+    "keepassOpenMode": "Open Existing",
+    "keepassCreateMode": "Create New",
+    "keepassDbPath": "Database File (.kdbx)",
+    "keepassDbPathPlaceholder": "/path/to/vault.kdbx",
+    "keepassKeyfilePath": "Keyfile (Optional)",
+    "keepassKeyfilePlaceholder": "Optional keyfile path",
+    "keepassBrowse": "Browse",
+    "keepassOpenButton": "Open KeePass Database",
+    "keepassCreateButton": "Create & Open Database",
+    "keepassLockedDb": "KeePass: {{path}}"
   },
   "sidebar": {
     "vaultsHeader": "Vaults",

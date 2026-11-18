@@ -63,7 +63,19 @@
     "unlocking": "S'està desxifrant la caixa forta...",
     "logoutButton": "Tanca la sessió",
     "lockButton": "Bloqueja la caixa forta",
-    "loggedInAs": "Sessió iniciada com a {{email}}"
+    "loggedInAs": "Sessió iniciada com a {{email}}",
+    "providerBitwarden": "Bitwarden / Vaultwarden",
+    "providerKeePass": "KeePass (.kdbx)",
+    "keepassOpenMode": "Obre existent",
+    "keepassCreateMode": "Crea nova",
+    "keepassDbPath": "Fitxer de base de dades (.kdbx)",
+    "keepassDbPathPlaceholder": "/ruta/a/caixa.kdbx",
+    "keepassKeyfilePath": "Fitxer clau (Opcional)",
+    "keepassKeyfilePlaceholder": "Ruta opcional del fitxer clau",
+    "keepassBrowse": "Navega",
+    "keepassOpenButton": "Obre la base de dades KeePass",
+    "keepassCreateButton": "Crea i obre la base de dades",
+    "keepassLockedDb": "KeePass: {{path}}"
   },
   "sidebar": {
     "vaultsHeader": "Caixes fortes",

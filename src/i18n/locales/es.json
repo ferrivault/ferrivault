@@ -63,7 +63,19 @@
     "unlocking": "Descifrando bóveda...",
     "logoutButton": "Cerrar sesión",
     "lockButton": "Bloquear bóveda",
-    "loggedInAs": "Sesión iniciada como {{email}}"
+    "loggedInAs": "Sesión iniciada como {{email}}",
+    "providerBitwarden": "Bitwarden / Vaultwarden",
+    "providerKeePass": "KeePass (.kdbx)",
+    "keepassOpenMode": "Abrir existente",
+    "keepassCreateMode": "Crear nueva",
+    "keepassDbPath": "Archivo de base de datos (.kdbx)",
+    "keepassDbPathPlaceholder": "/ruta/a/boveda.kdbx",
+    "keepassKeyfilePath": "Archivo clave (Opcional)",
+    "keepassKeyfilePlaceholder": "Ruta opcional de archivo clave",
+    "keepassBrowse": "Examinar",
+    "keepassOpenButton": "Abrir base de datos KeePass",
+    "keepassCreateButton": "Crear y abrir base de datos",
+    "keepassLockedDb": "KeePass: {{path}}"
   },
   "sidebar": {
     "vaultsHeader": "Bóvedas",

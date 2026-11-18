@@ -24,7 +24,7 @@ use crate::crypto::{
 };
 use crate::error::AppError;
 use crate::models::cipher::CipherView;
-use crate::state::{AppState, SessionData, VaultSnapshot};
+use crate::state::{AppState, SessionData, VaultProvider, VaultSnapshot};
 
 /// Checks `std::env::args()` and, if a CLI subcommand or flag is present, executes it
 /// and returns `Some(exit_code)`. Returns `None` when the normal GUI should start.
@@ -73,18 +73,21 @@ pub fn maybe_run_cli() -> Option<i32> {
 
 fn print_help() {
     println!(
-        "FerriVault {} — Fast, secure CLI & Desktop client for Bitwarden / Vaultwarden\n\n\
+        "FerriVault {} — Fast, secure CLI & Desktop client for Bitwarden, Vaultwarden & KeePass\n\n\
          USAGE:\n\
          \x20 ferrivault                     Launch desktop GUI\n\
          \x20 ferrivault --minimized         Launch desktop GUI hidden in system tray\n\
          \x20 ferrivault <COMMAND> [OPTIONS]\n\n\
          COMMANDS:\n\
-         \x20 status                         Show current session, server, and device ID\n\
-         \x20 login [OPTIONS]                Sign in to Bitwarden or Vaultwarden\n\
-         \x20   --region <us|eu|custom>      Server region (default: us)\n\
+         \x20 status                         Show current session, server/database, and device ID\n\
+         \x20 login [OPTIONS]                Sign in to Bitwarden/Vaultwarden or open KeePass (.kdbx)\n\
+         \x20   --region <us|eu|custom>      Bitwarden server region (default: us)\n\
          \x20   --url <URL>                  Custom server URL (implies --region custom)\n\
-         \x20   --email <EMAIL>              Account email address\n\
-         \x20 sync                           Sync encrypted vault from server\n\
+         \x20   --email <EMAIL>              Bitwarden account email address\n\
+         \x20   --kdbx <PATH>                Open a KeePass (.kdbx) database file\n\
+         \x20   --create                     Create a new KeePass (.kdbx) database (with --kdbx)\n\
+         \x20   --keyfile <PATH>             Optional KeePass keyfile path\n\
+         \x20 sync                           Sync encrypted vault or reload .kdbx from disk\n\
          \x20 list [QUERY] [OPTIONS]         List vault items (alias: ls)\n\
          \x20   --type <login|note|card|id>  Filter by item type\n\
          \x20   --json                       Output JSON array\n\
@@ -240,8 +243,23 @@ async fn handle_status(state: &AppState) -> Result<(), AppError> {
     let guard = state.session.read().await;
     println!("Device ID:  {}", state.device_id);
     match guard.as_ref() {
+        Some(s) if s.provider == VaultProvider::KeePass => {
+            println!("Status:     KeePass database configured (locked on disk)");
+            println!("Provider:   KeePass (.kdbx)");
+            println!(
+                "Database:   {}",
+                s.kdbx_path
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            );
+            if let Some(kf) = &s.kdbx_keyfile_path {
+                println!("Keyfile:    {}", kf.to_string_lossy());
+            }
+        }
         Some(s) => {
             println!("Status:     Logged in (locked on disk)");
+            println!("Provider:   Bitwarden");
             println!("Email:      {}", s.email);
             println!("Server:     {}", s.endpoints.base_url);
         }
@@ -256,6 +274,9 @@ async fn handle_login(state: &AppState, args: &[String]) -> Result<(), AppError>
     let mut region = ServerRegion::OfficialUs;
     let mut custom_url: Option<String> = None;
     let mut email_arg: Option<String> = None;
+    let mut kdbx_arg: Option<String> = None;
+    let mut keyfile_arg: Option<String> = None;
+    let mut create_kdbx_flag = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -277,8 +298,76 @@ async fn handle_login(state: &AppState, args: &[String]) -> Result<(), AppError>
                 email_arg = Some(args[i + 1].clone());
                 i += 2;
             }
+            "--kdbx" if i + 1 < args.len() => {
+                kdbx_arg = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--keyfile" if i + 1 < args.len() => {
+                keyfile_arg = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--create" => {
+                create_kdbx_flag = true;
+                i += 1;
+            }
             _ => i += 1,
         }
+    }
+
+    if let Some(kdbx_path_str) = kdbx_arg {
+        let db_path = std::path::PathBuf::from(kdbx_path_str.trim());
+        let keyfile_path = keyfile_arg
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(std::path::PathBuf::from);
+
+        let master_password = if keyfile_path.is_some() {
+            prompt_master_password("Master Password (leave empty if keyfile-only): ")
+                .unwrap_or_default()
+        } else {
+            prompt_master_password("Master Password: ")?
+        };
+
+        let db = if create_kdbx_flag {
+            crate::keepass::create_kdbx(&db_path, &master_password, keyfile_path.as_deref())?
+        } else {
+            crate::keepass::open_kdbx(&db_path, &master_password, keyfile_path.as_deref())?
+        };
+        let snapshot = db.to_vault_snapshot(&db_path.to_string_lossy());
+
+        {
+            let mut session_guard = state.session.write().await;
+            *session_guard = Some(SessionData {
+                provider: VaultProvider::KeePass,
+                email: snapshot.email.clone(),
+                endpoints: ServerEndpoints::default(),
+                kdf_params: KdfParams::default(),
+                access_token: String::new(),
+                refresh_token: None,
+                protected_symmetric_key: String::new(),
+                last_encrypted_sync: None,
+                vault_key: None,
+                kdbx_path: Some(db_path.clone()),
+                kdbx_keyfile_path: keyfile_path,
+                kdbx_password: None,
+                kdbx_db: None,
+                decrypted_snapshot: None,
+            });
+        }
+        state.persist().await;
+
+        println!(
+            "{} KeePass database {} ({} items).",
+            if create_kdbx_flag {
+                "Created"
+            } else {
+                "Opened"
+            },
+            db_path.display(),
+            snapshot.ciphers.len()
+        );
+        return Ok(());
     }
 
     let email = match email_arg {
@@ -387,6 +476,7 @@ async fn handle_login(state: &AppState, args: &[String]) -> Result<(), AppError>
     {
         let mut session_guard = state.session.write().await;
         *session_guard = Some(SessionData {
+            provider: VaultProvider::Bitwarden,
             email: email.clone(),
             endpoints,
             kdf_params: effective_kdf,
@@ -395,6 +485,10 @@ async fn handle_login(state: &AppState, args: &[String]) -> Result<(), AppError>
             protected_symmetric_key: protected_key,
             last_encrypted_sync: None,
             vault_key: None,
+            kdbx_path: None,
+            kdbx_keyfile_path: None,
+            kdbx_password: None,
+            kdbx_db: None,
             decrypted_snapshot: None,
         });
     }
@@ -417,6 +511,19 @@ async fn unlock_and_fetch_snapshot(state: &AppState) -> Result<VaultSnapshot, Ap
         let session = session_guard.as_mut().ok_or_else(|| {
             AppError::Validation("No active session. Run `ferrivault login` first.".into())
         })?;
+
+        if session.provider == VaultProvider::KeePass {
+            let db_path = session
+                .kdbx_path
+                .as_ref()
+                .ok_or_else(|| AppError::Validation("Missing KeePass database path".into()))?;
+            let db = crate::keepass::open_kdbx(
+                db_path,
+                &master_password,
+                session.kdbx_keyfile_path.as_deref(),
+            )?;
+            return Ok(db.to_vault_snapshot(&db_path.to_string_lossy()));
+        }
 
         let master_key = derive_master_key(&master_password, &session.email, &session.kdf_params)?;
         let stretched_key = stretch_master_key(&master_key)?;
