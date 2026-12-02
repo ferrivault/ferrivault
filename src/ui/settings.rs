@@ -1,4 +1,4 @@
-//! Settings & Preferences modal dialog (Security, Themes & Sizing, Language, System & Shortcuts).
+//! Settings & Preferences modal dialog (Security, Themes & Sizing, Language, System & Shortcuts, About).
 
 use egui::{
     Align, Color32, CornerRadius, CursorIcon, Frame, Layout, Margin, Pos2, Rect, RichText,
@@ -21,6 +21,7 @@ pub enum SettingsTab {
     Appearance,
     Language,
     System,
+    About,
 }
 
 /// Persistent UI state for the Settings modal.
@@ -152,6 +153,7 @@ pub fn show_settings_modal(
                             (SettingsTab::Appearance, "settings.tabs.appearance"),
                             (SettingsTab::Language, "settings.tabs.language"),
                             (SettingsTab::System, "settings.tabs.system"),
+                            (SettingsTab::About, "settings.tabs.about"),
                         ] {
                             let active = modal.active_tab == tab;
                             let btn = egui::Button::new(RichText::new(i18n.t(key)).strong().color(
@@ -209,14 +211,10 @@ pub fn show_settings_modal(
                                         render_language_tab(ui, settings, i18n, p, &mut action);
                                     }
                                     SettingsTab::System => {
-                                        render_system_tab(
-                                            ui,
-                                            modal,
-                                            settings,
-                                            i18n,
-                                            p,
-                                            &mut action,
-                                        );
+                                        render_system_tab(ui, settings, i18n, p, &mut action);
+                                    }
+                                    SettingsTab::About => {
+                                        render_about_tab(ui, modal, i18n, p, &mut action);
                                     }
                                 });
                             });
@@ -779,7 +777,6 @@ fn render_language_tab(
 
 fn render_system_tab(
     ui: &mut egui::Ui,
-    modal: &SettingsModalState,
     settings: &mut AppSettings,
     i18n: &I18n,
     p: &ResolvedPalette,
@@ -906,19 +903,221 @@ fn render_system_tab(
             }
         });
     });
+}
 
-    ui.add_space(12.0);
+/// Metadata entry describing a direct open-source Rust crate used by FerriVault.
+struct LibraryCredit {
+    name: &'static str,
+    license: &'static str,
+    url: &'static str,
+}
 
-    // About & Updates
+/// Grouped direct Rust crate credits and their SPDX licenses.
+struct LibraryGroup {
+    category_key: &'static str,
+    crates: &'static [LibraryCredit],
+}
+
+const LIBRARY_GROUPS: &[LibraryGroup] = &[
+    LibraryGroup {
+        category_key: "settings.aboutCatGui",
+        crates: &[
+            LibraryCredit {
+                name: "eframe",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/emilk/egui/tree/master/crates/eframe",
+            },
+            LibraryCredit {
+                name: "egui",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/emilk/egui",
+            },
+            LibraryCredit {
+                name: "image",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/image-rs/image",
+            },
+            LibraryCredit {
+                name: "rfd",
+                license: "MIT",
+                url: "https://github.com/PolyMeilex/rfd",
+            },
+            LibraryCredit {
+                name: "tray-icon",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/tauri-apps/tray-icon",
+            },
+            LibraryCredit {
+                name: "winit",
+                license: "Apache-2.0",
+                url: "https://github.com/rust-windowing/winit",
+            },
+            LibraryCredit {
+                name: "arboard",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/1Password/arboard",
+            },
+            LibraryCredit {
+                name: "open",
+                license: "MIT",
+                url: "https://github.com/Byron/open-rs",
+            },
+        ],
+    },
+    LibraryGroup {
+        category_key: "settings.aboutCatCrypto",
+        crates: &[
+            LibraryCredit {
+                name: "aes",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/RustCrypto/block-ciphers",
+            },
+            LibraryCredit {
+                name: "cbc",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/RustCrypto/block-modes",
+            },
+            LibraryCredit {
+                name: "pbkdf2",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/RustCrypto/password-hashes",
+            },
+            LibraryCredit {
+                name: "argon2",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/RustCrypto/password-hashes",
+            },
+            LibraryCredit {
+                name: "hkdf",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/RustCrypto/KDFs",
+            },
+            LibraryCredit {
+                name: "hmac",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/RustCrypto/MACs",
+            },
+            LibraryCredit {
+                name: "sha1",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/RustCrypto/hashes",
+            },
+            LibraryCredit {
+                name: "sha2",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/RustCrypto/hashes",
+            },
+            LibraryCredit {
+                name: "subtle",
+                license: "BSD-3-Clause",
+                url: "https://github.com/dalek-cryptography/subtle",
+            },
+            LibraryCredit {
+                name: "zeroize",
+                license: "Apache-2.0 OR MIT",
+                url: "https://github.com/RustCrypto/utils",
+            },
+            LibraryCredit {
+                name: "rand",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/rust-random/rand",
+            },
+            LibraryCredit {
+                name: "num-bigint",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/rust-num/num-bigint",
+            },
+        ],
+    },
+    LibraryGroup {
+        category_key: "settings.aboutCatRuntime",
+        crates: &[
+            LibraryCredit {
+                name: "tokio",
+                license: "MIT",
+                url: "https://github.com/tokio-rs/tokio",
+            },
+            LibraryCredit {
+                name: "reqwest",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/seanmonstar/reqwest",
+            },
+            LibraryCredit {
+                name: "serde",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/serde-rs/serde",
+            },
+            LibraryCredit {
+                name: "serde_json",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/serde-rs/json",
+            },
+            LibraryCredit {
+                name: "thiserror",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/dtolnay/thiserror",
+            },
+            LibraryCredit {
+                name: "url",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/servo/rust-url",
+            },
+            LibraryCredit {
+                name: "uuid",
+                license: "Apache-2.0 OR MIT",
+                url: "https://github.com/uuid-rs/uuid",
+            },
+            LibraryCredit {
+                name: "chrono",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/chronotope/chrono",
+            },
+            LibraryCredit {
+                name: "base64",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/marshallpierce/rust-base64",
+            },
+            LibraryCredit {
+                name: "data-encoding",
+                license: "MIT",
+                url: "https://github.com/ia0/data-encoding",
+            },
+        ],
+    },
+    LibraryGroup {
+        category_key: "settings.aboutCatKeepass",
+        crates: &[
+            LibraryCredit {
+                name: "flate2",
+                license: "MIT OR Apache-2.0",
+                url: "https://github.com/rust-lang/flate2-rs",
+            },
+            LibraryCredit {
+                name: "quick-xml",
+                license: "MIT",
+                url: "https://github.com/tafia/quick-xml",
+            },
+        ],
+    },
+];
+
+fn render_about_tab(
+    ui: &mut egui::Ui,
+    modal: &SettingsModalState,
+    i18n: &I18n,
+    p: &ResolvedPalette,
+    action: &mut SettingsAction,
+) {
+    let ver = modal
+        .update_info
+        .as_ref()
+        .map(|u| format!("v{}", u.current_version))
+        .unwrap_or_else(|| format!("v{}", env!("CARGO_PKG_VERSION")));
+
+    // 1. Application Overview & Updates
     subtle_card_frame(p).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.vertical(|ui| {
-            let ver = modal
-                .update_info
-                .as_ref()
-                .map(|u| format!("v{}", u.current_version))
-                .unwrap_or_else(|| format!("v{}", env!("CARGO_PKG_VERSION")));
-
             ui.allocate_ui_with_layout(
                 Vec2::new(ui.available_width(), p.input_height()),
                 Layout::right_to_left(Align::Center),
@@ -933,10 +1132,25 @@ fn render_system_tab(
                     }
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         ui.label(
-                            RichText::new(format!("{} ({ver})", i18n.t("settings.aboutSection")))
+                            RichText::new(i18n.t("settings.aboutSection"))
+                                .size(15.0)
                                 .strong()
                                 .color(p.text_primary),
                         );
+                        Frame::new()
+                            .fill(p.accent_subtle)
+                            .stroke(Stroke::new(1.0_f32, p.accent_hover))
+                            .corner_radius(CornerRadius::same(10))
+                            .inner_margin(Margin::symmetric(8, 2))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(&ver)
+                                        .monospace()
+                                        .small()
+                                        .strong()
+                                        .color(p.accent_light),
+                                );
+                            });
                     });
                 },
             );
@@ -950,6 +1164,46 @@ fn render_system_tab(
                 )
                 .wrap(),
             );
+
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(format!("{}:", i18n.t("settings.aboutAuthor")))
+                        .small()
+                        .color(p.text_muted),
+                );
+                ui.label(
+                    RichText::new(env!("CARGO_PKG_AUTHORS"))
+                        .small()
+                        .strong()
+                        .color(p.text_primary),
+                );
+                ui.label(RichText::new("•").small().color(p.text_muted));
+                ui.label(
+                    RichText::new(format!("{}:", i18n.t("settings.aboutVersion")))
+                        .small()
+                        .color(p.text_muted),
+                );
+                ui.label(
+                    RichText::new(&ver)
+                        .small()
+                        .monospace()
+                        .color(p.text_primary),
+                );
+            });
+
+            ui.add_space(10.0);
+            ui.horizontal_wrapped(|ui| {
+                if secondary_button(ui, &i18n.t("settings.aboutRepository"), p).clicked() {
+                    *action =
+                        SettingsAction::OpenUrl("https://github.com/ferrivault/ferrivault".into());
+                }
+                if secondary_button(ui, &i18n.t("settings.aboutViewLicense"), p).clicked() {
+                    *action = SettingsAction::OpenUrl(
+                        "https://github.com/ferrivault/ferrivault/blob/main/LICENSE".into(),
+                    );
+                }
+            });
 
             if let Some(info) = &modal.update_info {
                 if info.update_available {
@@ -988,6 +1242,178 @@ fn render_system_tab(
                                 },
                             );
                         });
+                }
+            }
+        });
+    });
+
+    ui.add_space(12.0);
+
+    // 2. Application License
+    subtle_card_frame(p).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.vertical(|ui| {
+            ui.allocate_ui_with_layout(
+                Vec2::new(ui.available_width(), 24.0),
+                Layout::right_to_left(Align::Center),
+                |ui| {
+                    Frame::new()
+                        .fill(p.card_bg)
+                        .stroke(Stroke::new(1.0_f32, p.border))
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(Margin::symmetric(8, 2))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(env!("CARGO_PKG_LICENSE"))
+                                    .monospace()
+                                    .small()
+                                    .strong()
+                                    .color(p.success),
+                            );
+                        });
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(i18n.t("settings.aboutLicenseTitle"))
+                                .strong()
+                                .color(p.text_primary),
+                        );
+                    });
+                },
+            );
+            ui.add_space(6.0);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(i18n.t("settings.aboutLicenseDesc"))
+                        .small()
+                        .color(p.text_secondary),
+                )
+                .wrap(),
+            );
+        });
+    });
+
+    ui.add_space(12.0);
+
+    // 3. Open-Source Libraries & Licenses
+    let total_crates: usize = LIBRARY_GROUPS.iter().map(|g| g.crates.len()).sum();
+    let count_str = total_crates.to_string();
+
+    subtle_card_frame(p).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.vertical(|ui| {
+            ui.allocate_ui_with_layout(
+                Vec2::new(ui.available_width(), 24.0),
+                Layout::right_to_left(Align::Center),
+                |ui| {
+                    Frame::new()
+                        .fill(p.card_bg)
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(Margin::symmetric(8, 2))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(i18n.t_args(
+                                    "settings.aboutLibrariesCount",
+                                    &[("count", &count_str)],
+                                ))
+                                .small()
+                                .color(p.text_secondary),
+                            );
+                        });
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(i18n.t("settings.aboutLibrariesTitle"))
+                                .strong()
+                                .color(p.text_primary),
+                        );
+                    });
+                },
+            );
+            ui.add_space(4.0);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(i18n.t("settings.aboutLibrariesDesc"))
+                        .small()
+                        .color(p.text_secondary),
+                )
+                .wrap(),
+            );
+            ui.add_space(10.0);
+
+            for (group_idx, group) in LIBRARY_GROUPS.iter().enumerate() {
+                if group_idx > 0 {
+                    ui.add_space(10.0);
+                }
+                ui.label(
+                    RichText::new(i18n.t(group.category_key).to_uppercase())
+                        .size(10.5)
+                        .strong()
+                        .color(p.text_muted),
+                );
+                ui.add_space(4.0);
+
+                for (item_idx, lib) in group.crates.iter().enumerate() {
+                    let row_id = ui.make_persistent_id(("about_lib_row", group_idx, item_idx));
+                    let row_frame = Frame::new()
+                        .fill(p.panel_bg)
+                        .stroke(Stroke::new(1.0_f32, p.border))
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(Margin::symmetric(10, 6));
+
+                    let inner = row_frame.show(ui, |ui| {
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(ui.available_width(), 20.0),
+                            Layout::right_to_left(Align::Center),
+                            |ui| {
+                                Frame::new()
+                                    .fill(p.card_bg)
+                                    .corner_radius(CornerRadius::same(4))
+                                    .inner_margin(Margin::symmetric(7, 2))
+                                    .show(ui, |ui| {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(lib.license)
+                                                    .monospace()
+                                                    .small()
+                                                    .color(p.accent_light),
+                                            )
+                                            .selectable(false),
+                                        );
+                                    });
+                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(lib.name)
+                                                .monospace()
+                                                .strong()
+                                                .color(p.text_primary),
+                                        )
+                                        .selectable(false),
+                                    );
+                                });
+                            },
+                        );
+                    });
+
+                    let resp = ui
+                        .interact(inner.response.rect, row_id, Sense::click())
+                        .on_hover_cursor(CursorIcon::PointingHand)
+                        .on_hover_text(format!(
+                            "{}: {}",
+                            i18n.t("settings.aboutOpenRepo"),
+                            lib.url
+                        ));
+                    if resp.hovered() {
+                        ui.painter().rect_stroke(
+                            inner.response.rect,
+                            CornerRadius::same(6),
+                            Stroke::new(1.0_f32, p.accent_hover),
+                            StrokeKind::Inside,
+                        );
+                    }
+                    if resp.clicked() {
+                        *action = SettingsAction::OpenUrl(lib.url.to_string());
+                    }
+                    ui.add_space(4.0);
                 }
             }
         });

@@ -330,34 +330,50 @@ pub fn show_cipher_list(
                     text_ui.add_space(2.0);
                 }
 
-                text_ui.horizontal(|ui| {
-                    ui.spacing_mut().interact_size.y = 18.0;
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(&cipher.name).strong().color(p.text_primary),
-                        )
-                        .truncate()
-                        .selectable(false),
-                    );
-                    if cipher.favorite {
-                        ui.add(
-                            egui::Label::new(RichText::new("★").small().color(p.warning))
-                                .selectable(false),
-                        );
-                    }
-                    if let Some(oname) = org_name {
-                        Frame::new()
-                            .fill(Color32::from_rgba_unmultiplied(217, 119, 6, 45))
-                            .corner_radius(CornerRadius::same(4))
-                            .inner_margin(Margin::symmetric(5, 1))
-                            .show(ui, |ui| {
-                                ui.add(
-                                    egui::Label::new(RichText::new(oname).small().color(p.warning))
+                text_ui.allocate_ui_with_layout(
+                    Vec2::new(text_ui.available_width(), 20.0),
+                    Layout::right_to_left(Align::Center),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = 5.0;
+                        if let Some(oname) = org_name {
+                            Frame::new()
+                                .fill(Color32::from_rgba_unmultiplied(217, 119, 6, 45))
+                                .corner_radius(CornerRadius::same(4))
+                                .inner_margin(Margin::symmetric(5, 1))
+                                .show(ui, |ui| {
+                                    ui.set_max_width(96.0);
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(oname).small().color(p.warning),
+                                        )
+                                        .truncate()
                                         .selectable(false),
+                                    );
+                                });
+                        }
+                        if cipher.favorite {
+                            ui.add(
+                                egui::Label::new(RichText::new("★").small().color(p.warning))
+                                    .selectable(false),
+                            );
+                        }
+                        let title_w = ui.available_width().max(24.0);
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(title_w, 20.0),
+                            Layout::left_to_right(Align::Center),
+                            |ui| {
+                                ui.set_max_width(title_w);
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&cipher.name).strong().color(p.text_primary),
+                                    )
+                                    .truncate()
+                                    .selectable(false),
                                 );
-                            });
-                    }
-                });
+                            },
+                        );
+                    },
+                );
                 if !subtitle.is_empty() {
                     text_ui.add(
                         egui::Label::new(RichText::new(subtitle).small().color(p.text_secondary))

@@ -187,26 +187,52 @@ pub fn show_sidebar(
         .fill(p.panel_bg)
         .inner_margin(Margin::symmetric(14, 12))
         .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                paint_shield_badge(ui, 30.0, p);
-                ui.add_space(4.0);
-                ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new(i18n.t("app.name"))
-                            .strong()
-                            .color(p.text_primary),
-                    );
-                    ui.add(
-                        egui::Label::new(RichText::new(email).small().color(p.text_muted))
-                            .truncate(),
-                    );
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.set_width(ui.available_width());
+            ui.allocate_ui_with_layout(
+                Vec2::new(ui.available_width(), 34.0),
+                Layout::right_to_left(Align::Center),
+                |ui| {
                     if settings_icon_button(ui, &i18n.t("sidebar.settings"), p).clicked() {
                         action = SidebarAction::OpenSettings;
                     }
-                });
-            });
+                    ui.add_space(6.0);
+                    let left_w = ui.available_width().max(40.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(left_w, 34.0),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            paint_shield_badge(ui, 30.0, p);
+                            ui.add_space(6.0);
+                            let text_w = ui.available_width().max(24.0);
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(text_w, 34.0),
+                                Layout::top_down(Align::LEFT),
+                                |ui| {
+                                    ui.set_max_width(text_w);
+                                    ui.spacing_mut().item_spacing.y = 1.0;
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(i18n.t("app.name"))
+                                                .strong()
+                                                .color(p.text_primary),
+                                        )
+                                        .truncate()
+                                        .selectable(false),
+                                    );
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(email).small().color(p.text_muted),
+                                        )
+                                        .truncate()
+                                        .selectable(false),
+                                    )
+                                    .on_hover_text(email);
+                                },
+                            );
+                        },
+                    );
+                },
+            );
         });
 
     ui.separator();

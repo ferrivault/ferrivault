@@ -75,46 +75,52 @@ fn render_field_row(
 
     subtle_card_frame(p).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.label(RichText::new(label).small().color(p.text_secondary));
-                let display = if secret && !revealed {
-                    "••••••••••••".to_string()
-                } else {
-                    val.to_string()
+        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+            // Place right-side action buttons first so remaining width is strictly reserved for wrapped text.
+            if secondary_button(ui, &i18n.t("common.copy"), p).clicked() {
+                *action = CipherDetailAction::CopyField {
+                    label: label.to_string(),
+                    value: val.to_string(),
                 };
-                let mut rt = RichText::new(display).color(p.text_primary);
-                if monospace || secret {
-                    rt = rt.monospace();
-                }
-                ui.label(rt);
-            });
-
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if secondary_button(ui, &i18n.t("common.copy"), p).clicked() {
-                    *action = CipherDetailAction::CopyField {
-                        label: label.to_string(),
-                        value: val.to_string(),
-                    };
-                }
-                if external_uri && secondary_button(ui, &i18n.t("common.launch"), p).clicked() {
-                    *action = CipherDetailAction::OpenExternalUrl(val.to_string());
-                }
-                if secret {
-                    let toggle_lbl = if revealed {
-                        i18n.t("common.hide")
+            }
+            if external_uri && secondary_button(ui, &i18n.t("common.launch"), p).clicked() {
+                *action = CipherDetailAction::OpenExternalUrl(val.to_string());
+            }
+            if secret {
+                let toggle_lbl = if revealed {
+                    i18n.t("common.hide")
+                } else {
+                    i18n.t("common.show")
+                };
+                if secondary_button(ui, &toggle_lbl, p).clicked() {
+                    if revealed {
+                        state.revealed_keys.remove(field_key);
                     } else {
-                        i18n.t("common.show")
-                    };
-                    if secondary_button(ui, &toggle_lbl, p).clicked() {
-                        if revealed {
-                            state.revealed_keys.remove(field_key);
-                        } else {
-                            state.revealed_keys.insert(field_key.to_string());
-                        }
+                        state.revealed_keys.insert(field_key.to_string());
                     }
                 }
-            });
+            }
+
+            ui.add_space(12.0);
+            let text_w = ui.available_width().max(80.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(text_w, 0.0),
+                Layout::top_down(Align::LEFT),
+                |ui| {
+                    ui.set_max_width(text_w);
+                    ui.label(RichText::new(label).small().color(p.text_secondary));
+                    let display = if secret && !revealed {
+                        "••••••••••••".to_string()
+                    } else {
+                        val.to_string()
+                    };
+                    let mut rt = RichText::new(display).color(p.text_primary);
+                    if monospace || secret {
+                        rt = rt.monospace();
+                    }
+                    ui.add(egui::Label::new(rt).wrap());
+                },
+            );
         });
     });
     ui.add_space(6.0);
@@ -336,65 +342,90 @@ pub fn show_cipher_detail(
                 }
 
                 // Header: Icon, Title, Metadata, Action Buttons
-                ui.horizontal(|ui| {
-                    paint_cipher_icon(ui, cipher.r#type, fav_tex, 44.0, p);
-                    ui.add_space(8.0);
-                    ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(&cipher.name)
-                                    .size(20.0)
-                                    .strong()
-                                    .color(p.text_primary),
-                            );
-                            if cipher.favorite {
-                                ui.label(RichText::new("★").size(16.0).color(p.warning));
-                            }
-                        });
-                        ui.horizontal_wrapped(|ui| {
-                            if let Some(oname) = org_name {
-                                ui.label(RichText::new(oname).small().color(p.warning));
-                            } else {
-                                ui.label(
-                                    RichText::new(i18n.t("sidebar.myVault"))
-                                        .small()
-                                        .color(p.success),
-                                );
-                            }
-                            ui.label(RichText::new("•").small().color(p.text_muted));
-                            ui.label(RichText::new(&folder_name).small().color(p.text_secondary));
-                            for col in &item_collections {
-                                Frame::new()
-                                    .fill(Color32::from_rgba_unmultiplied(217, 119, 6, 35))
-                                    .stroke(Stroke::new(0.8_f32, p.warning))
-                                    .corner_radius(CornerRadius::same(4))
-                                    .inner_margin(Margin::symmetric(6, 1))
-                                    .show(ui, |ui| {
-                                        ui.label(RichText::new(&col.name).small().color(p.warning));
-                                    });
-                            }
-                        });
-                    });
-
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if !is_trashed {
-                            if danger_button(ui, &i18n.t("common.delete"), p, true).clicked() {
-                                action = CipherDetailAction::RequestSoftDelete;
-                            }
-                            if secondary_button(ui, &i18n.t("common.edit"), p).clicked() {
-                                action = CipherDetailAction::StartEdit(Box::new(cipher.clone()));
-                            }
-                        } else {
-                            if danger_button(ui, &i18n.t("vault.permanentDelete"), p, true)
-                                .clicked()
-                            {
-                                action = CipherDetailAction::RequestPermanentDelete;
-                            }
-                            if primary_button(ui, &i18n.t("vault.restoreItem"), p, true).clicked() {
-                                action = CipherDetailAction::Restore(cipher.id.clone());
-                            }
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                    if !is_trashed {
+                        if danger_button(ui, &i18n.t("common.delete"), p, true).clicked() {
+                            action = CipherDetailAction::RequestSoftDelete;
                         }
-                    });
+                        if secondary_button(ui, &i18n.t("common.edit"), p).clicked() {
+                            action = CipherDetailAction::StartEdit(Box::new(cipher.clone()));
+                        }
+                    } else {
+                        if danger_button(ui, &i18n.t("vault.permanentDelete"), p, true).clicked() {
+                            action = CipherDetailAction::RequestPermanentDelete;
+                        }
+                        if primary_button(ui, &i18n.t("vault.restoreItem"), p, true).clicked() {
+                            action = CipherDetailAction::Restore(cipher.id.clone());
+                        }
+                    }
+
+                    ui.add_space(12.0);
+                    let left_w = ui.available_width().max(120.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(left_w, 0.0),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            paint_cipher_icon(ui, cipher.r#type, fav_tex, 44.0, p);
+                            ui.add_space(8.0);
+                            let meta_w = ui.available_width().max(80.0);
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(meta_w, 0.0),
+                                Layout::top_down(Align::LEFT),
+                                |ui| {
+                                    ui.set_max_width(meta_w);
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(&cipher.name)
+                                                    .size(20.0)
+                                                    .strong()
+                                                    .color(p.text_primary),
+                                            )
+                                            .wrap(),
+                                        );
+                                        if cipher.favorite {
+                                            ui.label(
+                                                RichText::new("★").size(16.0).color(p.warning),
+                                            );
+                                        }
+                                    });
+                                    ui.horizontal_wrapped(|ui| {
+                                        if let Some(oname) = org_name {
+                                            ui.label(RichText::new(oname).small().color(p.warning));
+                                        } else {
+                                            ui.label(
+                                                RichText::new(i18n.t("sidebar.myVault"))
+                                                    .small()
+                                                    .color(p.success),
+                                            );
+                                        }
+                                        ui.label(RichText::new("•").small().color(p.text_muted));
+                                        ui.label(
+                                            RichText::new(&folder_name)
+                                                .small()
+                                                .color(p.text_secondary),
+                                        );
+                                        for col in &item_collections {
+                                            Frame::new()
+                                                .fill(Color32::from_rgba_unmultiplied(
+                                                    217, 119, 6, 35,
+                                                ))
+                                                .stroke(Stroke::new(0.8_f32, p.warning))
+                                                .corner_radius(CornerRadius::same(4))
+                                                .inner_margin(Margin::symmetric(6, 1))
+                                                .show(ui, |ui| {
+                                                    ui.label(
+                                                        RichText::new(&col.name)
+                                                            .small()
+                                                            .color(p.warning),
+                                                    );
+                                                });
+                                        }
+                                    });
+                                },
+                            );
+                        },
+                    );
                 });
 
                 ui.add_space(12.0);
@@ -506,46 +537,51 @@ pub fn show_cipher_detail(
                             let formatted = format_card_number(raw_num, !revealed);
                             subtle_card_frame(p).show(ui, |ui| {
                                 ui.set_width(ui.available_width());
-                                ui.horizontal(|ui| {
-                                    ui.vertical(|ui| {
-                                        ui.label(
-                                            RichText::new(i18n.t("vault.card.number"))
-                                                .small()
-                                                .color(p.text_secondary),
-                                        );
-                                        ui.label(
-                                            RichText::new(formatted)
-                                                .monospace()
-                                                .color(p.text_primary),
-                                        );
-                                    });
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        if secondary_button(ui, &i18n.t("common.copy"), p).clicked()
-                                        {
-                                            let clean: String = raw_num
-                                                .chars()
-                                                .filter(|c| !c.is_whitespace())
-                                                .collect();
-                                            action = CipherDetailAction::CopyField {
-                                                label: i18n.t("vault.card.number"),
-                                                value: clean,
-                                            };
-                                        }
-                                        let toggle_lbl = if revealed {
-                                            i18n.t("common.hide")
-                                        } else {
-                                            i18n.t("common.show")
+                                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                                    if secondary_button(ui, &i18n.t("common.copy"), p).clicked() {
+                                        let clean: String = raw_num
+                                            .chars()
+                                            .filter(|c| !c.is_whitespace())
+                                            .collect();
+                                        action = CipherDetailAction::CopyField {
+                                            label: i18n.t("vault.card.number"),
+                                            value: clean,
                                         };
-                                        if secondary_button(ui, &toggle_lbl, p).clicked() {
-                                            if revealed {
-                                                state.revealed_keys.remove("card_number");
-                                            } else {
-                                                state
-                                                    .revealed_keys
-                                                    .insert("card_number".to_string());
-                                            }
+                                    }
+                                    let toggle_lbl = if revealed {
+                                        i18n.t("common.hide")
+                                    } else {
+                                        i18n.t("common.show")
+                                    };
+                                    if secondary_button(ui, &toggle_lbl, p).clicked() {
+                                        if revealed {
+                                            state.revealed_keys.remove("card_number");
+                                        } else {
+                                            state.revealed_keys.insert("card_number".to_string());
                                         }
-                                    });
+                                    }
+                                    ui.add_space(12.0);
+                                    let text_w = ui.available_width().max(80.0);
+                                    ui.allocate_ui_with_layout(
+                                        Vec2::new(text_w, 0.0),
+                                        Layout::top_down(Align::LEFT),
+                                        |ui| {
+                                            ui.set_max_width(text_w);
+                                            ui.label(
+                                                RichText::new(i18n.t("vault.card.number"))
+                                                    .small()
+                                                    .color(p.text_secondary),
+                                            );
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(formatted)
+                                                        .monospace()
+                                                        .color(p.text_primary),
+                                                )
+                                                .wrap(),
+                                            );
+                                        },
+                                    );
                                 });
                             });
                             ui.add_space(6.0);
@@ -711,7 +747,7 @@ pub fn show_cipher_detail(
                     ui.add_space(6.0);
                     subtle_card_frame(p).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.label(RichText::new(notes).color(p.text_primary));
+                        ui.add(egui::Label::new(RichText::new(notes).color(p.text_primary)).wrap());
                     });
                 }
 
