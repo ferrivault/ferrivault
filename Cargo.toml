@@ -1,0 +1,78 @@
+[package]
+name = "ferrivault"
+version = "0.1.4"
+description = "Fast, secure pure-Rust desktop & CLI client for Bitwarden, Vaultwarden, and KeePass"
+authors = ["Victor Guardiola"]
+license = "GPL-3.0-only"
+edition = "2021"
+rust-version = "1.90"
+
+[lib]
+name = "ferrivault_lib"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ferrivault"
+path = "src/main.rs"
+
+[dependencies]
+# Pure-Rust native GUI (eframe / egui)
+eframe = "0.31"
+egui = "0.31"
+image = { version = "0.25", default-features = false, features = ["png", "ico", "jpeg", "webp"] }
+rfd = "0.17"
+
+# Async runtime, HTTP & serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["sync", "time", "rt", "rt-multi-thread", "macros"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip"] }
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+
+# Cryptographic primitives (Bitwarden specification)
+aes = "0.8"
+cbc = { version = "0.1", features = ["alloc"] }
+pbkdf2 = { version = "0.12", features = ["hmac"] }
+argon2 = "0.5"
+hkdf = "0.12"
+hmac = "0.12"
+sha1 = "0.10"
+sha2 = "0.10"
+subtle = "2.6"
+num-bigint = "0.4"
+zeroize = { version = "1.8", features = ["derive"] }
+rand = "0.8"
+base64 = "0.22"
+data-encoding = "2.6"
+
+# Desktop integration (clipboard & external URLs)
+arboard = "3.4"
+open = "5.3"
+
+# KeePass (.kdbx) support
+flate2 = "1.1"
+quick-xml = "0.42"
+
+# Native system tray (pure Rust KSNI/D-Bus on Linux; Win32/Cocoa on Windows/macOS)
+[target.'cfg(target_os = "linux")'.dependencies]
+tray-icon = { version = "0.25", default-features = false, features = ["ksni"] }
+winit = { version = "0.30", default-features = false, features = ["x11"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+tray-icon = { version = "0.25", default-features = false }
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "warn"
+redundant_clone = "warn"
+needless_collect = "warn"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

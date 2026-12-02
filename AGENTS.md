@@ -2,17 +2,20 @@
 
 ## 1. Project Overview
 
-**FerriVault** is a fast, secure, cross-platform desktop client for Bitwarden and Vaultwarden (self-hosted), built with **Tauri v2**, **Rust**, **React**, **TypeScript**, and **TailwindCSS**.
+**FerriVault** is a fast, secure, cross-platform desktop and CLI password manager for **Bitwarden**, **Vaultwarden** (self-hosted), and local **KeePass (`.kdbx`)** databases, built in **100% pure Rust** (`eframe` / `egui`).
 
 ### Core Objectives
-- **Security First**: All cryptographic operations, master key derivation, vault decryption/encryption, TOTP generation, and clipboard clearing occur strictly in the **Rust backend**. Plaintext secrets only cross the IPC boundary when explicitly requested by the UI, and sensitive memory in Rust is zeroized on drop (`zeroize`).
-- **Server Compatibility**: Full support for official Bitwarden servers (`bitwarden.com`, `bitwarden.eu`) and self-hosted instances (Vaultwarden / custom URLs).
-- **Complete Basic Vault Capabilities**:
+- **Security First**: All cryptographic operations, master key derivation, vault decryption/encryption, KeePass KDBX 3.1/4.x handling, TOTP generation, and clipboard clearing occur strictly inside compiled Rust memory with zero browser engine or JavaScript runtime. Sensitive key material is zeroized on drop (`zeroize::ZeroizeOnDrop`).
+- **Multi-Provider Support**:
+  - Official Bitwarden servers (`bitwarden.com`, `bitwarden.eu`) and self-hosted instances (Vaultwarden / custom URLs).
+  - Local offline **KeePass (`.kdbx`)** databases (`KDBX 3.1` and `4.x`, Argon2id/Argon2d, AES-256/ChaCha20, optional keyfile).
+- **Complete Vault Capabilities**:
   - Cipher types: **Login** (username, password, URIs, TOTP), **Secure Note**, **Card**, and **Identity**.
-  - Organization: **Folders**, **Favorites**, **Trash** (soft delete / restore / permanent delete), and instant search/filtering.
-  - Tools: **Password & Passphrase Generator**, built-in **TOTP (2FA)** live code generator with countdown, and **Clipboard Auto-Clear**.
-- **System Tray Integration**: Native OS system tray icon with context menu (Show/Hide window, Lock Vault, Quick Generator, Quit) and configurable close-to-tray behavior.
-- **Extensible Internationalization (i18n)**: Built-in support for **English (`en`)**, **Spanish (`es`)**, and **Catalan (`ca`)**, architected so community contributors can add new languages by simply adding a single JSON locale file and registering its metadata.
+  - Organization: **Personal & Organization Vaults**, **Folders**, **Favorites**, **Trash** (soft delete / restore / permanent delete), custom fields, password history, and instant search/filtering.
+  - Tools: **Password & Passphrase Generator** (OS CSPRNG + EFF Diceware), built-in **TOTP (2FA)** live code generator with countdown progress bar, and **Clipboard Auto-Clear**.
+- **Native Desktop UX & System Tray**: Custom frameless window titlebar (drag, double-click maximize/restore, edge resize), native OS file pickers (`rfd`), native OS system tray icon (`tray-icon` + KSNI on Linux) with localized context menu, configurable close-to-tray, OS autostart, 8 built-in themes + custom JSON themes, and live typography/layout sizing sliders.
+- **Same-Binary CLI Mode**: Full terminal subcommands (`login`, `unlock`, `lock`, `sync`, `list`, `get`, `totp`, `generate`, etc.) without initializing the GUI.
+- **Extensible Internationalization (i18n)**: Built-in support for **English (`en`)**, **Spanish (`es`)**, and **Catalan (`ca`)**, embedded at compile time with automated key-parity tests in `cargo test`.
 
 ---
 
@@ -20,41 +23,34 @@
 
 > **CRITICAL RULE**:
 > - **All code, identifiers, types, git commit messages, documentation, and inline comments (`//`, `///`, `/** */`) MUST be written in English.**
-> - **Never hardcode user-facing strings in UI components or Rust error messages shown directly to users.** All user-facing text must go through the i18n translation system using structured translation keys.
+> - **Never hardcode user-facing strings in UI views or error messages shown directly to users.** All user-facing text must go through `src/i18n.rs` using structured translation keys in `locales/*.json`.
 
-### Supported Locales (Initial Release)
+### Supported Locales
 - `en`: English (Fallback & reference locale)
 - `es`: Español (Castilian Spanish)
 - `ca`: Català (Catalan)
 
 ### Adding a New Language
-1. Copy `src/i18n/locales/en.json` to `src/i18n/locales/<locale_code>.json`.
-2. Translate all keys in the new JSON file.
-3. Register the locale metadata (`code`, `name`, `nativeName`) in `src/i18n/config.ts`.
-4. The language selector in Settings and tray menu synchronization will automatically pick up the new language.
+1. Copy `locales/en.json` to `locales/<locale_code>.json`.
+2. Translate all string values in the new JSON file (preserving `{{placeholder}}` tokens).
+3. Embed and register the locale in `src/i18n.rs` (`SUPPORTED_LOCALES`).
+4. Run `cargo test` to verify 100% key parity against `locales/en.json`.
 
 ---
 
 ## 3. Technology Stack
 
-### Frontend (`src/`)
-- **Framework**: React 19 + TypeScript (Vite bundler)
-- **Styling**: TailwindCSS + ShadCN-UI patterns (`lucide-react` icons, `clsx`, `tailwind-merge`)
-- **State Management**: Zustand (`useAuthStore`, `useVaultStore`, `useSettingsStore`)
-- **Internationalization**: `i18next` + `react-i18next`
-- **Tauri Bindings**: `@tauri-apps/api` v2, `@tauri-apps/plugin-clipboard-manager`, `@tauri-apps/plugin-shell`
-
-### Backend (`src-tauri/`)
-- **Framework**: Tauri v2 (`tauri` with `tray-icon` feature)
-- **HTTP Client**: `reqwest` (`rustls-tls`, `json`)
+- **Language**: 100% Pure Rust (Edition 2021, MSRV `1.90`)
+- **Desktop GUI**: `eframe` / `egui` (`0.31`, glow/OpenGL GPU renderer, custom frameless titlebar)
+- **Async Runtime & HTTP**: `tokio`, `reqwest` (`rustls-tls`, `json`)
 - **Cryptography**:
-  - KDF: `pbkdf2`, `argon2`, `sha2`, `hmac`
-  - Symmetric Encryption: `aes`, `cbc` (`EncString` Type `2`: AES-256-CBC + HMAC-SHA256)
-  - Asymmetric Encryption: `rsa` (for account/organization keypairs)
-  - CSPRNG & Memory Safety: `rand`, `zeroize`
-  - Encoding: `base64`, `url`
-- **TOTP**: Custom RFC 6238 / RFC 4226 implementation using `hmac` + `sha1`/`sha2` (supporting `otpauth://` URIs and raw Base32 secrets)
-- **Error Handling**: `thiserror` for structured domain errors serialized cleanly to the frontend
+  - KDF: `pbkdf2`, `argon2`, `sha2`, `hmac`, `hkdf`
+  - Symmetric Encryption: `aes`, `cbc`, `chacha20`, `salsa20`, `twofish`, `flate2` (Bitwarden `EncString` Type `2` and KeePass KDBX 3.1/4.x)
+  - Asymmetric Encryption: `rsa` (account & organization keypairs)
+  - CSPRNG & Memory Safety: `rand`, `zeroize`, `subtle`
+- **TOTP**: Custom RFC 6238 / RFC 4226 implementation (`hmac` + `sha1`/`sha2`)
+- **Desktop Integration**: `tray-icon` (with KSNI on Linux), `arboard` (clipboard), `rfd` (native file dialogs), `open` (launch URIs), `clap` (CLI)
+- **Error Handling**: `thiserror` for structured domain errors (`AppError`)
 
 ---
 
@@ -62,96 +58,83 @@
 
 ```text
 ferrivault/
-├── AGENTS.md                        # AI Agent & developer guidelines (this file)
-├── README.md                        # Project documentation (in English)
-├── package.json                     # Frontend dependencies and scripts
-├── tsconfig.json                    # Strict TypeScript configuration
-├── vite.config.ts                   # Vite configuration for Tauri v2
-├── index.html                       # Application entry HTML
-├── src/                             # React + TypeScript Frontend
-│   ├── main.tsx                     # React bootstrap & i18n initialization
-│   ├── App.tsx                      # Root layout & auth routing guard
-│   ├── i18n/                        # Internationalization module
-│   │   ├── config.ts                # Supported locales registry & i18next setup
-│   │   └── locales/                 # Translation dictionaries
-│   │       ├── en.json              # English (source of truth)
-│   │       ├── es.json              # Spanish (Castellano)
-│   │       └── ca.json              # Catalan (Català)
-│   ├── types/                       # Shared TypeScript interfaces matching Rust DTOs
-│   │   ├── auth.ts
-│   │   ├── vault.ts
-│   │   └── settings.ts
-│   ├── lib/                         # Tauri IPC wrappers & utility helpers
-│   │   ├── tauri.ts                 # Typed invoke() wrappers for all Rust commands
-│   │   └── utils.ts                 # Tailwind class merging & formatting helpers
-│   ├── stores/                      # Zustand state stores
-│   │   ├── authStore.ts             # Session state, server URLs, lock/logout actions
-│   │   ├── vaultStore.ts            # Decrypted ciphers, folders, filters, CRUD actions
-│   │   └── settingsStore.ts         # Language, theme, clipboard timeout, tray behavior
-│   └── components/                  # UI Components
-│       ├── ui/                      # Reusable atomic UI primitives (Button, Input, Modal, etc.)
-│       ├── auth/                    # Login, Server Configuration, and Lock Screen views
-│       ├── layout/                  # Sidebar (Folders/Types), Header (Search/Sync), StatusBar
-│       ├── vault/                   # CipherList, CipherDetail, CipherForm (Login/Note/Card/Identity)
-│       ├── tools/                   # Password/Passphrase Generator modal & TOTP badge
-│       └── settings/                # Preferences modal (Language, Security, Server, About)
-└── src-tauri/                       # Rust Backend (Tauri v2)
-    ├── Cargo.toml                   # Rust crate dependencies & lint configuration
-    ├── tauri.conf.json              # Tauri v2 configuration, CSP, window & tray settings
-    ├── capabilities/                # Tauri v2 security capabilities & permissions
-    └── src/
-        ├── main.rs                  # Binary entry point
-        ├── lib.rs                   # Tauri Builder, managed state, tray & command registration
-        ├── error.rs                 # Unified AppError enum using thiserror
-        ├── state.rs                 # Thread-safe AppState (active session, keys, cached vault)
-        ├── crypto/                  # Bitwarden cryptographic specification implementation
-        │   ├── mod.rs
-        │   ├── kdf.rs               # PBKDF2-SHA256 & Argon2id master key derivation + HKDF stretching
-        │   ├── enc_string.rs        # Bitwarden EncString parser & AES-256-CBC-HMAC-SHA256 cipher
-        │   ├── keys.rs              # SymmetricCryptoKey & Zeroize wrappers
-        │   ├── totp.rs              # RFC 6238 TOTP generator & otpauth:// parser
-        │   └── generator.rs         # CSPRNG password & EFF diceware passphrase generator
-        ├── api/                     # Bitwarden / Vaultwarden REST API client
-        │   ├── mod.rs
-        │   ├── endpoints.rs         # Server URL resolution (Official US/EU & Self-Hosted)
-        │   ├── auth.rs              # /identity/accounts/prelogin & /identity/connect/token
-        │   ├── sync.rs              # /api/sync full vault synchronization
-        │   └── ciphers.rs           # /api/ciphers & /api/folders CRUD endpoints
-        ├── models/                  # Domain & API data structures
-        │   ├── mod.rs
-        │   ├── cipher.rs            # Encrypted & decrypted Cipher models (Login, Note, Card, Identity)
-        │   └── folder.rs            # Encrypted & decrypted Folder models
-        ├── commands/                # #[tauri::command] IPC handlers
-        │   ├── mod.rs
-        │   ├── auth_cmd.rs
-        │   ├── vault_cmd.rs
-        │   ├── tools_cmd.rs
-        │   └── settings_cmd.rs
-        └── tray.rs                  # System tray icon, localized menu builder & window event handler
+├── AGENTS.md                   # AI Agent & developer guidelines (this file)
+├── Cargo.toml                  # Single pure-Rust crate manifest
+├── Makefile                    # Common build, lint, test, and benchmark targets
+├── README.md                   # Project documentation (in English)
+├── assets/icons/               # Application and tray icons
+├── doc/                        # Technical documentation
+├── landing/                    # Static project landing page (HTML/CSS/JS)
+├── locales/                    # Embedded JSON translation dictionaries
+│   ├── en.json                 # English (source of truth)
+│   ├── es.json                 # Spanish (Castellano)
+│   └── ca.json                 # Catalan (Català)
+├── scripts/                    # Utility & memory benchmark scripts
+└── src/                        # 100% Pure-Rust application source
+    ├── main.rs                 # Entry point (CLI vs Desktop GUI dispatch)
+    ├── lib.rs                  # Public crate exports & desktop bootstrap
+    ├── cli.rs                  # Clap-based terminal CLI commands
+    ├── error.rs                # Unified AppError enum using thiserror
+    ├── state.rs                # Thread-safe AppState (session, keys, settings, cache)
+    ├── i18n.rs                 # Compile-time embedded JSON localization engine
+    ├── tray.rs                 # Native system tray icon & localized context menu
+    ├── autostart.rs            # Cross-platform OS autostart (XDG, Windows, macOS)
+    ├── api/                    # Bitwarden / Vaultwarden REST API client
+    │   ├── endpoints.rs        # Server URL resolution (Official US/EU & Self-Hosted)
+    │   ├── auth.rs             # /identity/accounts/prelogin & /identity/connect/token
+    │   ├── sync.rs             # /api/sync full vault synchronization
+    │   └── ciphers.rs          # /api/ciphers & /api/folders CRUD endpoints
+    ├── crypto/                 # Bitwarden & shared cryptographic primitives
+    │   ├── kdf.rs              # PBKDF2-SHA256 & Argon2id derivation + HKDF stretching
+    │   ├── enc_string.rs       # Bitwarden EncString parser & AES-256-CBC-HMAC-SHA256
+    │   ├── keys.rs             # MasterKey & SymmetricCryptoKey Zeroize wrappers
+    │   ├── totp.rs             # RFC 6238 TOTP generator & otpauth:// parser
+    │   └── generator.rs        # CSPRNG password & EFF Diceware passphrase generator
+    ├── keepass/                # Native KeePass KDBX 3.1 / 4.x engine
+    │   ├── kdbx.rs             # Binary KDBX container reader/writer
+    │   ├── stream_cipher.rs    # Inner Salsa20 & ChaCha20 protected value cipher
+    │   └── xml.rs              # KeePass XML payload parser & serializer
+    ├── models/                 # Domain & API data structures
+    │   ├── cipher.rs           # Encrypted & decrypted Cipher models
+    │   └── folder.rs           # Encrypted & decrypted Folder models
+    ├── services/               # Business logic layer shared by GUI and CLI
+    │   ├── auth.rs             # Login, unlock, lock, logout, KeePass open/create
+    │   ├── vault.rs            # Sync, CRUD, folders, trash, favorites
+    │   ├── tools.rs            # TOTP, generator, clipboard auto-clear
+    │   └── settings.rs         # Preferences, themes, autostart, update checker
+    └── ui/                     # Native egui / eframe desktop views
+        ├── mod.rs              # Root FerriVaultApp, frameless titlebar, tray/events
+        ├── theme.rs            # 8 built-in themes, custom JSON validation & sizing
+        ├── widgets.rs          # Shared inputs, icons, favicons, masked fields
+        ├── login.rs            # Bitwarden / Vaultwarden & KeePass login view
+        ├── lock.rs             # Vault lock screen
+        ├── sidebar.rs          # Vault tree, types, folders, lock/logout footer
+        ├── cipher_list.rs      # Instant search bar & virtualized item list
+        ├── cipher_detail.rs    # Decrypted item details, live TOTP, copy actions
+        ├── cipher_form.rs      # Create/edit modal for Login/Note/Card/Identity
+        ├── generator.rs        # Password & Diceware passphrase generator modal
+        └── settings.rs         # Multi-tab preferences modal
 ```
 
 ---
 
 ## 5. Engineering & Coding Standards
 
-### Rust Best Practices (`src-tauri/`)
-1. **No Panics in Production**: Never use `.unwrap()` or `.expect()` in command handlers, crypto modules, or API clients. Always return `Result<T, AppError>`.
-2. **Memory Hygiene**: Any struct holding raw cryptographic keys (`MasterKey`, `StretchedMasterKey`, `SymmetricCryptoKey`) must derive or implement `zeroize::Zeroize` and `zeroize::ZeroizeOnDrop`.Locking the vault must explicitly clear the in-memory keys and decrypted vault cache.
+1. **No Panics in Production**: Never use `.unwrap()` or `.expect()` in services, UI, crypto modules, or API clients. Always return `Result<T, AppError>` or handle missing values safely.
+2. **Memory Hygiene**: Any struct holding raw cryptographic keys (`MasterKey`, `SymmetricCryptoKey`) must derive or implement `zeroize::Zeroize` and `zeroize::ZeroizeOnDrop`. Locking the vault must explicitly clear in-memory keys and decrypted vault snapshots.
 3. **Borrowing over Cloning**: Prefer `&str` and `&[u8]` in function signatures over owned `String` or `Vec<u8>`.
-4. **Clippy & Formatting**: Keep code clean under `cargo clippy --all-targets -- -D warnings`.
-5. **Documentation**: Document all public modules, structs, and functions with `///` doc comments in English. Explain *why* in `//` comments for cryptographic steps or Bitwarden protocol quirks.
-
-### TypeScript & React Best Practices (`src/`)
-1. **Strict Typing**: Never use `any`. All Tauri IPC calls must go through typed helper functions in `src/lib/tauri.ts`.
-2. **Zero Hardcoded Text**: Every label, placeholder, tooltip, notification, and error fallback must use `const { t } = useTranslation()`.
-3. **Security in UI**:
-   - Password, CVV, and secret fields must be masked (`type="password"`) by default with an explicit toggle to reveal.
-   - Copying sensitive fields must invoke the backend `copy_to_clipboard` command, which schedules an automatic clipboard wipe after the configured timeout (e.g., 30 seconds) if the clipboard contents still match.
+4. **Zero Hardcoded UI Text**: Every label, button, placeholder, tooltip, and status message in `src/ui/` must go through `i18n::t(...)`.
+5. **Security in UI**:
+   - Password, CVV, and secret fields must be masked by default with an explicit toggle to reveal.
+   - Copying sensitive fields must invoke `services::tools::copy_to_clipboard`, which schedules an automatic clipboard wipe after the configured timeout if the clipboard contents still match.
+6. **Clippy & Formatting**: Keep code clean under `cargo fmt -- --check` and `cargo clippy --lib --bins -- -D warnings`.
+7. **Documentation**: Document public modules, structs, and functions with `///` doc comments in English.
 
 ---
 
 ## 6. Verification Checklist Before Committing
-- [ ] `cargo check` and `cargo test` pass in `src-tauri/` with zero warnings.
-- [ ] `npm run build` (TypeScript typecheck + Vite bundle) passes with zero errors.
-- [ ] `en.json`, `es.json`, and `ca.json` have identical key structures (no missing translations).
+- [ ] `cargo fmt -- --check` passes cleanly.
+- [ ] `cargo clippy --lib --bins -- -D warnings` passes with zero warnings.
+- [ ] `cargo test` passes (including `en.json`, `es.json`, and `ca.json` 100% key parity).
+- [ ] `cargo build` succeeds with zero warnings.
 - [ ] All comments, docstrings, and documentation are in English.

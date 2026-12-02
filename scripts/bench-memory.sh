@@ -102,15 +102,11 @@ FV_PID="${FV_PID:-$(find_root_pid 'ferrivault')}"
 BW_PID="${BW_PID:-$(find_root_pid 'bitwarden|com\.bitwarden\.desktop')}"
 
 echo ""
-measure_app "FerriVault (Tauri + Rust)" "$FV_PID" || true
+measure_app "FerriVault (Pure Rust / egui)" "$FV_PID" || true
 measure_app "Bitwarden Official (Electron)" "$BW_PID" || true
 
-if [ -f "src-tauri/target/release/ferrivault" ]; then
-  BIN_SIZE=$(du -h "src-tauri/target/release/ferrivault" | awk '{print $1}')
-  echo "  FerriVault release binary size: $BIN_SIZE (src-tauri/target/release/ferrivault)"
-fi
-if [ -d "src-tauri/target/release/bundle" ]; then
-  echo "  FerriVault release bundles:"
-  find src-tauri/target/release/bundle -maxdepth 2 -type f \( -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" \) -exec du -h {} + 2>/dev/null | sed 's/^/    /'
+if [ -f "target/release/ferrivault" ]; then
+  BIN_SIZE=$(du -h "target/release/ferrivault" | awk '{print $1}')
+  echo "  FerriVault release binary size: $BIN_SIZE (target/release/ferrivault)"
 fi
 echo ""

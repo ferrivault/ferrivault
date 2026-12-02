@@ -1,105 +1,72 @@
 # ==============================================================================
-# FerriVault — Project Makefile
+# FerriVault — Pure-Rust Project Makefile
 # ==============================================================================
 
 .DEFAULT_GOAL := help
 
-NPM := npm
 CARGO := cargo
-TAURI_MANIFEST := src-tauri/Cargo.toml
 
-.PHONY: help setup install dev dev-frontend build build-frontend build-debug \
-        test test-rust test-i18n lint lint-rust lint-frontend fmt fmt-check \
-        check memory clean
+.PHONY: help setup dev run build build-debug test lint fmt fmt-check check memory clean
 
 ## Display all available Make targets
 help:
 	@echo ""
-	@echo "FerriVault — Available Commands:"
+	@echo "FerriVault (Pure Rust) — Available Commands:"
 	@echo "----------------------------------------------------------------------"
-	@echo "  make setup           Install npm dependencies and fetch Rust crates"
-	@echo "  make dev             Run the Tauri desktop app in development mode"
-	@echo "  make dev-frontend    Run only the Vite frontend dev server"
-	@echo "  make build           Build production desktop packages/installers"
-	@echo "  make build-debug     Build desktop application in debug mode"
-	@echo "  make build-frontend  Typecheck and bundle the React frontend"
-	@echo "  make test            Run all tests (Rust unit tests + i18n parity)"
-	@echo "  make test-rust       Run Cargo unit and doc tests"
-	@echo "  make test-i18n       Verify translation key parity (en, es, ca)"
-	@echo "  make lint            Run Clippy and TypeScript typechecking"
+	@echo "  make setup           Prefetch Rust crate dependencies"
+	@echo "  make dev             Run the pure-Rust desktop app in debug mode"
+	@echo "  make build           Build optimized release binary (target/release/ferrivault)"
+	@echo "  make build-debug     Build debug binary (target/debug/ferrivault)"
+	@echo "  make test            Run all unit tests (crypto, KeePass, themes, i18n parity)"
+	@echo "  make lint            Run Clippy with warnings denied"
 	@echo "  make fmt             Format Rust code with rustfmt"
 	@echo "  make fmt-check       Check Rust formatting without modifying files"
-	@echo "  make check           Run full verification suite (fmt-check + lint + test + build-frontend)"
-	@echo "  make memory          Measure RAM (USS/PSS/RSS) of FerriVault vs Bitwarden & bundle sizes"
-	@echo "  make clean           Remove build artifacts (dist/ and src-tauri/target/)"
+	@echo "  make check           Run full verification suite (fmt-check + lint + test)"
+	@echo "  make memory          Measure RAM (USS/PSS/RSS) of FerriVault vs Bitwarden"
+	@echo "  make clean           Remove Cargo build artifacts (target/)"
 	@echo ""
 
-## Install frontend dependencies and prefetch Rust crates
-setup: install
-	$(CARGO) fetch --manifest-path $(TAURI_MANIFEST)
+## Prefetch Rust crates
+setup:
+	$(CARGO) fetch
 
-## Install npm packages
-install:
-	$(NPM) install
+## Launch the pure-Rust desktop application in debug mode
+dev: run
 
-## Launch the full Tauri desktop application in hot-reload development mode
-dev:
-	$(NPM) run tauri dev
+run:
+	$(CARGO) run
 
-## Launch only the Vite frontend server (http://localhost:1420)
-dev-frontend:
-	$(NPM) run dev
-
-## Build production desktop application bundles
+## Build optimized release desktop & CLI binary
 build:
-	$(NPM) run tauri build
+	$(CARGO) build --release
 
-## Build desktop application in debug mode
+## Build debug binary
 build-debug:
-	$(NPM) run tauri build -- --debug
+	$(CARGO) build
 
-## Typecheck and build the frontend assets into dist/
-build-frontend:
-	$(NPM) run build
+## Run all automated Rust tests (including i18n locale parity tests)
+test:
+	$(CARGO) test
 
-## Run all automated tests (Rust unit tests + i18n locale parity)
-test: test-i18n test-rust
-
-## Run Rust unit tests
-test-rust:
-	$(CARGO) test --manifest-path $(TAURI_MANIFEST)
-
-## Verify 100% key parity across all src/i18n/locales/*.json files
-test-i18n:
-	$(NPM) run test:i18n
-
-## Run static analysis and linters across backend and frontend
-lint: lint-rust lint-frontend
-
-## Run Clippy with warnings denied on the Rust backend
-lint-rust:
-	$(CARGO) clippy --manifest-path $(TAURI_MANIFEST) --lib --bins -- -D warnings
-
-## Run TypeScript strict compiler check
-lint-frontend:
-	npx tsc --noEmit
+## Run Clippy with warnings denied
+lint:
+	$(CARGO) clippy --lib --bins -- -D warnings
 
 ## Format Rust source files
 fmt:
-	$(CARGO) fmt --manifest-path $(TAURI_MANIFEST)
+	$(CARGO) fmt
 
 ## Verify Rust code formatting
 fmt-check:
-	$(CARGO) fmt --manifest-path $(TAURI_MANIFEST) -- --check
+	$(CARGO) fmt -- --check
 
 ## Run the complete pre-commit verification suite
-check: fmt-check lint test build-frontend
+check: fmt-check lint test
 
 ## Measure RAM consumption (USS, PSS, RSS) of running FerriVault and Bitwarden processes
 memory:
 	@./scripts/bench-memory.sh
 
-## Clean frontend and Rust build outputs
+## Clean Rust build outputs
 clean:
-	rm -rf dist
-	$(CARGO) clean --manifest-path $(TAURI_MANIFEST)
+	$(CARGO) clean

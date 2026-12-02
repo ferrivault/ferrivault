@@ -16,17 +16,15 @@
 
 ## Testing & Verification
 
-<!-- Describe how you tested these changes (e.g. Bitwarden US/EU, self-hosted Vaultwarden, Linux/Wayland, Windows, macOS). -->
+<!-- Describe how you tested these changes (e.g. Bitwarden US/EU, self-hosted Vaultwarden, KeePass .kdbx, Linux, Windows, macOS). -->
 
 ## Checklist
 
-- [ ] `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check` passes
-- [ ] `cargo clippy --manifest-path src-tauri/Cargo.toml --lib --bins -- -D warnings` passes
-- [ ] `cargo test --manifest-path src-tauri/Cargo.toml` passes
-- [ ] `npx tsc --noEmit` and `npm run build` pass
-- [ ] `npm run test:i18n` passes (`en.json`, `es.json`, and `ca.json` have 100% key parity)
+- [ ] `cargo fmt -- --check` passes
+- [ ] `cargo clippy --lib --bins -- -D warnings` passes
+- [ ] `cargo test` passes (including i18n locale parity tests for `en.json`, `es.json`, and `ca.json`)
 - [ ] No `.unwrap()` / `.expect()` introduced in production Rust code
-- [ ] No hardcoded user-facing strings in UI components (all text uses `useTranslation()`)
+- [ ] No hardcoded user-facing strings in UI views (all text uses `i18n::t(...)`)
 - [ ] All code, comments, and docstrings are written in English
 
 ## Screenshots (if applicable)

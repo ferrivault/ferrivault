@@ -1,51 +1,45 @@
 # FerriVault
 
-**FerriVault** is a fast, memory-safe, cross-platform desktop client for **Bitwarden** (`bitwarden.com`, `bitwarden.eu`) and self-hosted **Vaultwarden** servers, built with **Tauri v2**, **Rust**, **React**, **TypeScript**, and **TailwindCSS**.
+**FerriVault** is a fast, memory-safe, cross-platform **pure-Rust** desktop & CLI client for **Bitwarden** (`bitwarden.com`, `bitwarden.eu`), self-hosted **Vaultwarden** servers, and local **KeePass (`.kdbx`)** databases, built with **eframe / egui** and **RustCrypto** — with zero WebView, Electron, or Node.js overhead.
 
 ---
 
 ## Key Features
 
-- **Rust Cryptographic Engine (`RustCrypto`)**:
+- **100% Pure Rust GUI & Cryptographic Engine (`egui` + `RustCrypto`)**:
+  - Native GPU-accelerated desktop interface with minimal RAM footprint and fast startup.
   - Master Key derivation via **PBKDF2-HMAC-SHA256** (`kdf = 0`) and **Argon2id** (`kdf = 1`).
   - Key stretching via **HKDF-Expand (SHA-256)** (`"enc"` + `"mac"`).
-  - Full Bitwarden `EncString` (`Type 2`: **AES-256-CBC** + constant-time **HMAC-SHA256** verification).
+  - Full Bitwarden `EncString` (`Type 2`: **AES-256-CBC** + constant-time **HMAC-SHA256** verification) and RSA organization key decryption.
   - Automatic memory wiping (`zeroize::ZeroizeOnDrop`) when locking the vault.
-- **Official & Self-Hosted Compatibility**:
-  - Connect to Bitwarden Official US, Bitwarden Official EU, or any self-hosted **Vaultwarden** / Bitwarden instance.
+- **Bitwarden, Vaultwarden & KeePass (`.kdbx`) Support**:
+  - Connect to Bitwarden Official US, Bitwarden Official EU, or any self-hosted **Vaultwarden** / Bitwarden instance (including 2FA and New Device OTP verification).
+  - Open, edit, and create local **KeePass KDBX 3.1 / 4.x** databases with master password and optional keyfile.
 - **Complete Vault Capabilities**:
-  - **Cipher Types**: Login (Username, Password, multiple URIs, TOTP), Secure Note, Card, and Identity, plus Custom Fields (Text & Hidden).
-  - **Organization**: Folders, Favorites, Trash (soft delete, restore, permanent delete), and real-time search.
-- **Built-in Security Tools**:
-  - Live **TOTP (RFC 6238)** 2FA code generator with visual countdown timer.
+  - **Cipher Types**: Login (Username, Password, multiple URIs, TOTP), Secure Note, Card, and Identity, plus Custom Fields (Text & Hidden) and Password History.
+  - **Organization**: Personal Vault, Organization Vaults, Collections, Folders, Favorites, Trash (soft delete, restore, permanent delete), and real-time search.
+- **Built-in Security Tools & CLI Mode**:
+  - Live **TOTP (RFC 6238)** 2FA code generator with visual countdown bar.
   - **CSPRNG Password & Diceware Passphrase Generator** with configurable character sets and word lists.
-  - **Clipboard Auto-Clear**: Automatically wipes copied passwords, TOTP codes, and card numbers from the OS clipboard after a configurable timeout (default: 30 seconds).
-- **Native System Tray Integration**:
-  - Persistent system tray icon with localized context menu (*Show/Hide*, *Password Generator*, *Sync Vault*, *Lock Vault*, *Quit*) and configurable close-to-tray behavior.
-- **Multi-Language & Extensible Localization (i18n)**:
-  - Ships with complete translations for **English (`en`)**, **Spanish (`es`)**, and **Catalan (`ca`)**.
-  - Architected so contributors can add a new language in minutes.
+  - **Clipboard Auto-Clear**: Automatically wipes copied secrets from the OS clipboard after a configurable timeout (default: 30 seconds).
+  - **CLI Mode**: Run `ferrivault status`, `login`, `sync`, `list`, `get`, `totp`, `generate`, `lock`, or `logout` directly in your terminal without launching the GUI.
+- **Themes, Native System Tray & Multi-Language (i18n)**:
+  - 8 built-in color themes (7 dark + 1 light), custom JSON theme import/export, and live typography/layout sizing sliders.
+  - Persistent native OS system tray icon (`ksni`/D-Bus on Linux, native on Windows & macOS) with localized menu, close-to-tray, and OS startup launch.
+  - Ships with complete translations for **English (`en`)**, **Spanish (`es`)**, and **Catalan (`ca`)** in `locales/`.
 
 ---
 
 ## Adding a New Translation (Community Guide)
 
-All user-facing text is managed through `i18next` JSON dictionaries located in `src/i18n/locales/`.
+All user-facing text is stored in JSON dictionaries located in `locales/`.
 
-1. Copy `src/i18n/locales/en.json` to `src/i18n/locales/<locale_code>.json` (for example, `fr.json` or `de.json`).
-2. Translate all values in the new JSON file while preserving the keys and `{{interpolation}}` placeholders.
-3. Register the new locale in `src/i18n/config.ts` by importing the JSON file and adding an entry to `SUPPORTED_LOCALES`:
-   ```ts
-   {
-     code: "fr",
-     name: "French",
-     nativeName: "Français",
-     translation: fr,
-   }
-   ```
-4. Verify 100% key parity against `en.json`:
+1. Copy `locales/en.json` to `locales/<locale_code>.json` (for example, `fr.json` or `de.json`).
+2. Translate all values while preserving keys and `{{interpolation}}` placeholders.
+3. Register the locale metadata and `include_str!` entry in `src/i18n.rs`.
+4. Verify 100% key parity with:
    ```bash
-   npm run test:i18n
+   cargo test
    ```
 
 ---
@@ -53,9 +47,7 @@ All user-facing text is managed through `i18next` JSON dictionaries located in `
 ## Development & Building
 
 ### Prerequisites
-- **Rust** (`1.77+`) and Cargo
-- **Node.js** (`20+`) and npm
-- Platform system dependencies for **Tauri v2** (on Linux: `libwebkit2gtk-4.1-dev`, `libappindicator3-dev`, `librsvg2-dev`, `patchelf`)
+- **Rust** (`1.81+`) and Cargo
 
 ### Commands (via `Makefile`)
 
@@ -63,28 +55,15 @@ All user-facing text is managed through `i18next` JSON dictionaries located in `
 # Show all available Make targets
 make help
 
-# Install frontend dependencies and prefetch Rust crates
-make setup
-
-# Run all checks (formatting, Clippy, TypeScript, i18n parity, and unit tests)
-make check
-
-# Launch Tauri desktop application in development mode
+# Launch the pure-Rust desktop application in debug mode
 make dev
 
-# Build production desktop bundle
+# Run all checks (formatting, Clippy, and all unit + i18n parity tests)
+make check
+
+# Build optimized release binary (target/release/ferrivault)
 make build
 ```
-
----
-
-## Documentation (`doc/`)
-
-Detailed technical documentation is located in the [`doc/`](./doc/README.md) directory:
-- [Architecture & IPC Design](./doc/architecture.md)
-- [Cryptography & Security Model](./doc/cryptography.md)
-- [Internationalization & Localization Guide (i18n)](./doc/i18n.md)
-- [Development & Build Guide](./doc/development.md)
 
 ---
 

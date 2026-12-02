@@ -4,16 +4,6 @@ target/
 **/*.rs.bk
 *.pdb
 
-# Node / Frontend
-node_modules/
-dist/
-dist-ssr/
-*.local
-
-# Tauri
-src-tauri/target/
-src-tauri/gen/schemas/
-
 # IDE & Editor directories
 .idea/
 .vscode/*
@@ -31,9 +21,14 @@ Thumbs.db
 # Logs & Coverage
 logs/
 *.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
 lcov.info
 coverage/
+/inbox/build-progress.json
+/investigation.cany/journal/2026-12-01.jsonl
+/investigation.cany/journal/2026-12-02.jsonl
+/investigation.cany/project.toml
+/usage.json
+/craft.json
+/feed.json
+/capture/README.md
+/skills/system/run-workflow/SKILL.md

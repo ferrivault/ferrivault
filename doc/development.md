@@ -6,24 +6,23 @@ This document describes the prerequisites, `Makefile` targets, and verification 
 
 ## 1. System Prerequisites
 
-- **Rust Toolchain**: `rustc` and `cargo` (`1.77+`)
-- **Node.js**: `v20+` and `npm`
-- **Linux System Libraries** (for Tauri v2 WebKitGTK & System Tray):
+- **Rust Toolchain**: `rustc` and `cargo` (`1.90+`, Edition 2021)
+- **Linux System Libraries** (for OpenGL/X11/Wayland rendering & D-Bus tray — no WebKitGTK or Node.js required):
   - Debian / Ubuntu:
     ```bash
     sudo apt update
-    sudo apt install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
-      libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+    sudo apt install -y build-essential pkg-config libssl-dev \
+      libxkbcommon-dev libwayland-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev
     ```
   - Fedora:
     ```bash
-    sudo dnf install webkit2gtk4.1-devel openssl-devel curl wget file \
-      libappindicator-gtk3-devel librsvg2-devel
+    sudo dnf install gcc pkgconf-pkg-config openssl-devel \
+      libxkbcommon-devel wayland-devel libX11-devel libxcb-devel
     ```
   - Arch Linux:
     ```bash
-    sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl \
-      appmenu-gtk-module libappindicator-gtk3 librsvg
+    sudo pacman -S --needed base-devel pkgconf openssl \
+      libxkbcommon wayland libx11 libxcb
     ```
 
 ---
@@ -35,16 +34,14 @@ All common operations are available through the root `Makefile`:
 | Command | Description |
 | :--- | :--- |
 | `make help` | Show all available Make targets and descriptions |
-| `make setup` | Install `npm` dependencies and prefetch Rust crates |
-| `make dev` | Start the Tauri desktop app in development mode with hot-reload |
-| `make dev-frontend` | Start only the Vite frontend server on `http://localhost:1420` |
-| `make build` | Build production desktop application bundles/installers |
-| `make build-debug` | Build desktop binary with debug symbols |
-| `make build-frontend` | Run TypeScript typechecking and Vite production bundle |
-| `make test` | Run all tests (`test-i18n` + `test-rust`) |
-| `make test-rust` | Run Rust unit tests in `src-tauri/` |
-| `make test-i18n` | Verify 100% translation key parity across `en`, `es`, and `ca` |
-| `make lint` | Run `cargo clippy -- -D warnings` and `tsc --noEmit` |
+| `make setup` | Prefetch Rust crate dependencies (`cargo fetch`) |
+| `make dev` | Run the pure-Rust desktop app in debug mode (`cargo run`) |
+| `make build` | Build optimized release binary (`target/release/ferrivault`) |
+| `make build-debug` | Build debug binary (`target/debug/ferrivault`) |
+| `make test` | Run all Rust unit tests (crypto, KeePass, themes, and i18n key parity) |
+| `make lint` | Run `cargo clippy --lib --bins -- -D warnings` |
 | `make fmt` | Format all Rust code using `cargo fmt` |
-| `make check` | Full pre-commit verification (`fmt-check` + `lint` + `test` + `build-frontend`) |
-| `make clean` | Clean `dist/` and `src-tauri/target/` build artifacts |
+| `make fmt-check` | Verify formatting without modifying files |
+| `make check` | Full pre-commit verification (`fmt-check` + `lint` + `test`) |
+| `make memory` | Measure RAM (USS/PSS/RSS) of running FerriVault vs Bitwarden |
+| `make clean` | Clean Cargo build artifacts (`target/`) |

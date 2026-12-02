@@ -13,7 +13,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  publish-tauri:
+  build-release:
     name: Build & Release (${{ matrix.label }})
     runs-on: ${{ matrix.platform }}
 
@@ -23,53 +23,51 @@ jobs:
         include:
           - label: Linux x86_64
             platform: ubuntu-26.04
-            args: --target x86_64-unknown-linux-gnu
+            target: x86_64-unknown-linux-gnu
+            ext: ""
+            artifact: ferrivault-linux-x86_64
           - label: Windows x86_64
             platform: windows-latest
-            args: --target x86_64-pc-windows-msvc
+            target: x86_64-pc-windows-msvc
+            ext: ".exe"
+            artifact: ferrivault-windows-x86_64.exe
           - label: macOS Apple Silicon (arm64)
             platform: macos-latest
-            args: --target aarch64-apple-darwin
+            target: aarch64-apple-darwin
+            ext: ""
+            artifact: ferrivault-macos-arm64
           - label: macOS Intel (x86_64)
             platform: macos-latest
-            args: --target x86_64-apple-darwin
+            target: x86_64-apple-darwin
+            ext: ""
+            artifact: ferrivault-macos-x86_64
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Install Linux system dependencies for Tauri
+      - name: Install Linux graphics/windowing dependencies
         if: matrix.platform == 'ubuntu-26.04'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            libappindicator3-dev \
-            librsvg2-dev \
-            patchelf \
-            libssl-dev \
-            libgtk-3-dev \
-            libxdo-dev
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
+            libxkbcommon-dev \
+            libwayland-dev \
+            libgl1-mesa-dev \
+            libx11-dev \
+            libxi-dev \
+            libxcursor-dev \
+            libxrandr-dev
 
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.target }}
 
       - name: Cache Rust build artifacts
         uses: swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
           key: ${{ matrix.label }}
-
-      - name: Install frontend dependencies
-        run: npm ci
 
       - name: Sync version from Git tag
         if: github.ref_type == 'tag'
@@ -77,45 +75,30 @@ jobs:
         env:
           TAG_NAME: ${{ github.ref_name }}
         run: |
-          node -e '
-            const fs = require("fs");
-            const version = process.env.TAG_NAME.replace(/^v/, "");
-            if (!/^\d+\.\d+\.\d+/.test(version)) {
-              console.log("Skipping non-semver tag:", process.env.TAG_NAME);
-              process.exit(0);
-            }
-            for (const file of ["package.json", "src-tauri/tauri.conf.json"]) {
-              const data = JSON.parse(fs.readFileSync(file, "utf8"));
-              data.version = version;
-              fs.writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
-            }
-            const cargoPath = "src-tauri/Cargo.toml";
-            const cargo = fs.readFileSync(cargoPath, "utf8").replace(
-              /(\[package\][\s\S]*?^version\s*=\s*)"[^"]+"/m,
-              `$1"${version}"`
-            );
-            fs.writeFileSync(cargoPath, cargo);
-            console.log("Synced version to", version);
-          '
+          VERSION="${TAG_NAME#v}"
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            python3 -c '
+import re, os
+ver = os.environ["TAG_NAME"].lstrip("v")
+with open("Cargo.toml") as f:
+    s = f.read()
+s = re.sub(r"(?m)^version\s*=\s*\"[^\"]+\"", f"version = \"{ver}\"", s, count=1)
+with open("Cargo.toml", "w") as f:
+    f.write(s)
+'
+          fi
 
-      - name: Build and upload Tauri release artifacts
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build pure-Rust release binary
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Package release binary
+        shell: bash
+        run: |
+          mkdir -p release-dist
+          cp "target/${{ matrix.target }}/release/ferrivault${{ matrix.ext }}" "release-dist/${{ matrix.artifact }}"
+
+      - name: Upload Release Asset
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
         with:
-          tagName: v__VERSION__
-          releaseName: FerriVault v__VERSION__
-          releaseBody: |
-            ## FerriVault v__VERSION__
-
-            Cross-platform desktop client for **Bitwarden** and **Vaultwarden**, built with **Rust** and **Tauri v2**.
-
-            ### Downloads
-            - **Linux (x86_64)**: `.AppImage`, `.deb`, `.rpm`
-            - **Windows (x86_64)**: `.msi`, `-setup.exe`
-            - **macOS (Apple Silicon `aarch64` & Intel `x86_64`)**: `.dmg`
-
-            > **Note:** macOS and Windows binaries are currently unsigned. On macOS, if Gatekeeper blocks the app on first launch, run `xattr -cr /Applications/FerriVault.app`.
-          releaseDraft: false
-          prerelease: false
-          args: ${{ matrix.args }}
+          files: release-dist/${{ matrix.artifact }}
