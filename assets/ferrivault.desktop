@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=FerriVault
+GenericName=Password Manager
+Comment=Fast, secure pure-Rust desktop & CLI client for Bitwarden, Vaultwarden, and KeePass
+Exec=ferrivault %U
+Icon=ferrivault
+Terminal=false
+Categories=Utility;Security;
+Keywords=password;bitwarden;vaultwarden;keepass;kdbx;totp;vault;
+StartupWMClass=ferrivault
+StartupNotify=true

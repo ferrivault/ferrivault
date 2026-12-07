@@ -348,10 +348,17 @@ async function initLatestReleaseFetcher() {
       assets.find((a) => typeof a.name === "string" && predicate(a.name.toLowerCase()));
 
     const assetMap = {
-      "linux-bin": findAsset((n) => n.includes("linux") && !n.endsWith(".deb") && !n.endsWith(".rpm")),
+      "linux-appimage": findAsset((n) => n.endsWith(".appimage")),
+      "linux-deb": findAsset((n) => n.endsWith(".deb")),
+      "linux-rpm": findAsset((n) => n.endsWith(".rpm")),
+      "linux-arch": findAsset((n) => n.endsWith(".pkg.tar.zst")),
       "windows-exe": findAsset((n) => n.endsWith(".exe")),
-      "macos-arm64": findAsset((n) => n.includes("macos") && (n.includes("arm64") || n.includes("aarch64"))),
-      "macos-x64": findAsset((n) => n.includes("macos") && (n.includes("x86_64") || n.includes("x64"))),
+      "macos-arm64":
+        findAsset((n) => n.endsWith(".dmg") && (n.includes("arm64") || n.includes("aarch64"))) ||
+        findAsset((n) => n.includes("macos") && (n.includes("arm64") || n.includes("aarch64"))),
+      "macos-x64":
+        findAsset((n) => n.endsWith(".dmg") && (n.includes("x86_64") || n.includes("x64"))) ||
+        findAsset((n) => n.includes("macos") && (n.includes("x86_64") || n.includes("x64"))),
     };
 
     Object.entries(assetMap).forEach(([key, asset]) => {

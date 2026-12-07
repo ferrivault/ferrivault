@@ -22,32 +22,40 @@ jobs:
       matrix:
         include:
           - label: Linux x86_64
+            os: linux
             platform: ubuntu-26.04
             target: x86_64-unknown-linux-gnu
+            arch_label: x86_64
             ext: ""
-            artifact: ferrivault-linux-x86_64
+            artifact_group: ferrivault-linux-x86_64
           - label: Windows x86_64
+            os: windows
             platform: windows-latest
             target: x86_64-pc-windows-msvc
+            arch_label: x86_64
             ext: ".exe"
-            artifact: ferrivault-windows-x86_64.exe
+            artifact_group: ferrivault-windows-x86_64
           - label: macOS Apple Silicon (arm64)
+            os: macos
             platform: macos-latest
             target: aarch64-apple-darwin
+            arch_label: arm64
             ext: ""
-            artifact: ferrivault-macos-arm64
+            artifact_group: ferrivault-macos-arm64
           - label: macOS Intel (x86_64)
+            os: macos
             platform: macos-latest
             target: x86_64-apple-darwin
+            arch_label: x86_64
             ext: ""
-            artifact: ferrivault-macos-x86_64
+            artifact_group: ferrivault-macos-x86_64
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Install Linux graphics/windowing dependencies
-        if: matrix.platform == 'ubuntu-26.04'
+      - name: Install Linux build and packaging dependencies
+        if: matrix.os == 'linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -57,7 +65,17 @@ jobs:
             libx11-dev \
             libxi-dev \
             libxcursor-dev \
-            libxrandr-dev
+            libxrandr-dev \
+            rpm \
+            zstd \
+            libarchive-tools
+
+      - name: Download appimagetool (Linux)
+        if: matrix.os == 'linux'
+        run: |
+          curl -fSL -o /tmp/appimagetool \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+          chmod +x /tmp/appimagetool
 
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -70,43 +88,71 @@ jobs:
           key: ${{ matrix.target }}
 
       - name: Sync version from Git tag
-        if: github.ref_type == 'tag'
+        id: version
         shell: bash
         env:
           TAG_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
         run: |
-          VERSION="${TAG_NAME#v}"
-          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
-            awk -v ver="$VERSION" '
-              !done && /^version[[:space:]]*=[[:space:]]*"[^"]*"/ {
-                print "version = \"" ver "\""
-                done = 1
-                next
-              }
-              { print }
-            ' Cargo.toml > Cargo.toml.tmp && mv Cargo.toml.tmp Cargo.toml
-            echo "Synced Cargo.toml version to $VERSION"
+          if [[ "$REF_TYPE" == "tag" ]]; then
+            VERSION="${TAG_NAME#v}"
+            if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+              awk -v ver="$VERSION" '
+                !done && /^version[[:space:]]*=[[:space:]]*"[^"]*"/ {
+                  print "version = \"" ver "\""
+                  done = 1
+                  next
+                }
+                { print }
+              ' Cargo.toml > Cargo.toml.tmp && mv Cargo.toml.tmp Cargo.toml
+              echo "Synced Cargo.toml version to $VERSION"
+            else
+              VERSION="$(awk -F'"' '/^version[[:space:]]*=/ { print $2; exit }' Cargo.toml)"
+            fi
           else
-            echo "Skipping non-semver tag: $TAG_NAME"
+            VERSION="$(awk -F'"' '/^version[[:space:]]*=/ { print $2; exit }' Cargo.toml)"
           fi
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Build pure-Rust release binary
         run: cargo build --release --target ${{ matrix.target }}
 
-      - name: Package release binary
+      - name: Package Linux artifacts (AppImage, deb, rpm, Arch, binary)
+        if: matrix.os == 'linux'
+        shell: bash
+        env:
+          APPIMAGETOOL: /tmp/appimagetool
+        run: |
+          chmod +x scripts/package-linux.sh
+          ./scripts/package-linux.sh \
+            "target/${{ matrix.target }}/release/ferrivault" \
+            "${{ steps.version.outputs.value }}" \
+            "release-dist"
+
+      - name: Package Windows executable (with embedded icon)
+        if: matrix.os == 'windows'
         shell: bash
         run: |
           mkdir -p release-dist
-          cp "target/${{ matrix.target }}/release/ferrivault${{ matrix.ext }}" "release-dist/${{ matrix.artifact }}"
-          if [[ -z "${{ matrix.ext }}" ]]; then
-            chmod +x "release-dist/${{ matrix.artifact }}"
-          fi
+          cp "target/${{ matrix.target }}/release/ferrivault.exe" \
+            "release-dist/ferrivault-windows-x86_64.exe"
 
-      - name: Upload build artifact
-        uses: actions/upload-artifact@v7
+      - name: Package macOS artifacts (App Bundle DMG & binary)
+        if: matrix.os == 'macos'
+        shell: bash
+        run: |
+          chmod +x scripts/package-macos.sh
+          ./scripts/package-macos.sh \
+            "target/${{ matrix.target }}/release/ferrivault" \
+            "${{ steps.version.outputs.value }}" \
+            "${{ matrix.arch_label }}" \
+            "release-dist"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: release-dist/${{ matrix.artifact }}
+          name: ${{ matrix.artifact_group }}
+          path: release-dist/*
           if-no-files-found: error
 
   publish:
@@ -116,8 +162,8 @@ jobs:
     runs-on: ubuntu-26.04
 
     steps:
-      - name: Download all platform binaries
-        uses: actions/download-artifact@v8
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
         with:
           path: release-dist
           merge-multiple: true
@@ -126,11 +172,11 @@ jobs:
         shell: bash
         run: |
           cd release-dist
-          sha256sum ferrivault-* > SHA256SUMS.txt
+          sha256sum ferrivault* > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@v2
         with:
           name: FerriVault ${{ github.ref_name }}
           generate_release_notes: true
@@ -140,13 +186,17 @@ jobs:
             100% pure-Rust native desktop & CLI password manager for **Bitwarden**, **Vaultwarden**, and **KeePass (`.kdbx`)**.
 
             ### Downloads
-            - **Linux (`x86_64`)**: `ferrivault-linux-x86_64`
-            - **Windows (`x86_64`)**: `ferrivault-windows-x86_64.exe`
-            - **macOS Apple Silicon (`arm64`)**: `ferrivault-macos-arm64`
-            - **macOS Intel (`x86_64`)**: `ferrivault-macos-x86_64`
+            - **Linux (`x86_64`)**:
+              - **AppImage**: `ferrivault-*-x86_64.AppImage` (portable, icon included)
+              - **Debian / Ubuntu**: `ferrivault_*_amd64.deb` (`sudo apt install ./ferrivault_*_amd64.deb`)
+              - **Fedora / RHEL / openSUSE**: `ferrivault-*-1.x86_64.rpm` (`sudo dnf install ./ferrivault-*-1.x86_64.rpm`)
+              - **Arch Linux**: `ferrivault-*-1-x86_64.pkg.tar.zst` (`sudo pacman -U ./ferrivault-*-1-x86_64.pkg.tar.zst`)
+              - **Standalone Binary**: `ferrivault-linux-x86_64`
+            - **Windows (`x86_64`)**: `ferrivault-windows-x86_64.exe` (portable native executable with embedded app icon)
+            - **macOS (`arm64` & `x86_64`)**: `ferrivault-*-macos-*.dmg` (`FerriVault.app` bundle with icon) & standalone binaries
             - **Checksums**: `SHA256SUMS.txt`
 
-            > **Note:** macOS and Windows binaries are currently unsigned. On macOS, if Gatekeeper blocks the binary on first launch, run `xattr -cr ./ferrivault-macos-arm64` (or `./ferrivault-macos-x86_64`).
+            > **Note:** macOS and Windows binaries are currently unsigned. On macOS, if Gatekeeper blocks the app on first launch, run `xattr -cr /Applications/FerriVault.app`.
           draft: false
           prerelease: false
           files: release-dist/*

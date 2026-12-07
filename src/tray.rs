@@ -118,10 +118,16 @@ impl SystemTray {
             }
         }));
 
-        let tray_icon = TrayIconBuilder::new()
+        let builder = TrayIconBuilder::new()
+            .with_id("ferrivault")
             .with_tooltip("FerriVault — Bitwarden, Vaultwarden & KeePass")
             .with_menu(Box::new(menu))
-            .with_icon(icon)
+            .with_icon(icon);
+
+        #[cfg(not(target_os = "macos"))]
+        let builder = builder.with_title("FerriVault");
+
+        let tray_icon = builder
             .build()
             .map_err(|e| AppError::Internal(format!("Failed to build system tray icon: {e}")))?;
 
